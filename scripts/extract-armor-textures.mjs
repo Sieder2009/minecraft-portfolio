@@ -1,5 +1,6 @@
 // One-off helper that copies the armor, armor-trim and item textures used by
-// the skin viewer's armor stand out of an unpacked Minecraft client jar into
+// the skin viewer's armor stand (and the enchantment section's item icons)
+// out of an unpacked Minecraft client jar into
 // public/assets/mc/. Unzip the jar's assets/minecraft/textures/ somewhere,
 // then `node scripts/extract-armor-textures.mjs <path-to-unzipped-jar>`.
 // Leather item icons are greyscale in the jar (the game dyes them) — they are
@@ -33,6 +34,9 @@ const ITEMS = [
   ...["chainmail", "iron", "golden", "diamond", "netherite", "copper"].flatMap((m) =>
     ["helmet", "chestplate", "leggings", "boots"].map((piece) => `${m}_${piece}`)
   ),
+  // the enchantment section's items (spears need a 1.21.11+ jar)
+  ...["sword", "spear", "axe", "pickaxe", "shovel", "hoe"].map((tool) => `netherite_${tool}`),
+  "mace", "trident", "bow", "crossbow_standby", "fishing_rod", "elytra",
 ];
 
 if (!fs.existsSync(SRC)) {

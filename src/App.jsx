@@ -3,6 +3,7 @@ import { content } from "./data/content.js";
 import Hero from "./components/Hero.jsx";
 import WorldSection from "./components/WorldSection.jsx";
 import StatsSection from "./components/StatsSection.jsx";
+import EnchantSection from "./components/EnchantSection.jsx";
 import ModrinthSection from "./components/ModrinthSection.jsx";
 import ServerSection from "./components/ServerSection.jsx";
 import ContactSection from "./components/ContactSection.jsx";
@@ -37,6 +38,7 @@ export default function App() {
   let level = 0;
   const weltLevel = ++level;
   const statistikLevel = ++level;
+  const verzauberungLevel = ++level;
   const serverLevel = serverAddress ? ++level : null;
   const kontaktLevel = ++level;
   const modrinthLevel = ++level;
@@ -45,6 +47,7 @@ export default function App() {
     { href: "#top", label: "Profil" },
     { href: "#welt", label: "Welt" },
     { href: "#statistik", label: "Statistik" },
+    { href: "#verzauberungen", label: "Verzauberungen" },
     ...(serverAddress ? [{ href: "#server", label: "Server" }] : []),
     { href: "#kontakt", label: "Kontakt" },
     { href: "#modrinth", label: "Modrinth" },
@@ -80,6 +83,10 @@ export default function App() {
         <SceneWindow />
 
         <StatsSection stats={content.stats} level={statistikLevel} />
+
+        <SceneWindow />
+
+        <EnchantSection level={verzauberungLevel} />
 
         {serverAddress && (
           <>

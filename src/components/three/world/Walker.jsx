@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { PlayerObject } from "skinview3d";
 import { inferModelType, loadCapeToCanvas, loadSkinToCanvas } from "skinview-utils";
@@ -19,6 +19,10 @@ import { WORLD } from "./WorldEnvironment.jsx";
 // The model is skinview3d's PlayerObject — plain three.js meshes added to this
 // scene, no second WebGL context. The legs swing with the distance walked, not
 // with time: the walker never skates, and stands still when the page does.
+//
+// It keeps its distance to the camera both ways, however fast the page
+// scrolls: the camera carries it along, and the only walking it does on its
+// own is on to the shrine at the end and back again.
 
 const SCALE = 0.9375 / 16; // the game draws the 32 px tall model 1.875 m tall
 const HALF_HEIGHT = 16 * SCALE; // the model's origin is at its middle
@@ -27,8 +31,12 @@ const START_Z = -1.6; // just through the gate
 const LEAD = 9; // metres ahead of the camera
 const SHRINE_Z = -156; // where it stops: through the second torii, before the hall
 const WALK_SPEED = 4.3; // m/s, the game's walking speed
-const RETURN_SPEED = 10; // hurrying back when the page scrolls up again
+const RETURN_SPEED = 10; // hurrying back from the shrine when the page scrolls up again
 const STRIDE = 1.5; // metres per full leg cycle
+const MAX_CADENCE = Math.PI * 2 * 3.2; // rad/s: on a fast scroll the legs keep a brisk walk's pace
+// turning round takes a steady walk that way, not every little scroll up
+const TURN_BACK = 3; // metres going back before it turns to face the camera
+const TURN_AHEAD = 0.5; // metres going on before it faces down the path again
 const BOW = 0.85; // rad
 const DEFAULT_SKIN_URL = skinUrlFor("MHF_Steve");
 const MODEL_TYPES = { slim: "slim", classic: "default" };
@@ -157,6 +165,37 @@ function setFade(rig, fade) {
   }
 }
 
+// The first time the walker is drawn, and again the first time it is drawn
+// fully opaque, three.js compiles its shaders: the page froze for a few
+// hundred milliseconds, right while scrolling through the gate. That happens
+// here instead, as soon as its look is in place and long before it shows —
+// for both material states (see setFade) — and its textures go up too.
+function warmUp(rig, gl, scene, camera) {
+  const was = rig.fade;
+  // gl.compile() walks the whole scene and trips over objects that hold a
+  // material without being drawn themselves (skinview3d's cape, elytra and
+  // ears groups): they step aside for the moment
+  const stray = [];
+  scene.traverse((o) => {
+    if (o.material && !(o.isMesh || o.isPoints || o.isLine || o.isSprite)) stray.push([o, o.material]);
+  });
+  try {
+    stray.forEach(([o]) => (o.material = undefined));
+    for (const fade of [0.5, 1]) {
+      setFade(rig, fade);
+      gl.compile(scene, camera);
+    }
+    rig.group.traverse((o) => {
+      for (const texture of [o.material?.map, o.material?.alphaMap]) if (texture?.image) gl.initTexture(texture);
+    });
+  } catch {
+    // only a head start: the walker still works without it
+  } finally {
+    stray.forEach(([o, material]) => (o.material = material));
+    setFade(rig, was);
+  }
+}
+
 function disposeRig(rig) {
   rig.armor.dispose();
   rig.skinTexture?.dispose();
@@ -171,6 +210,7 @@ function disposeRig(rig) {
 }
 
 export default function Walker({ camZRef, progressRef }) {
+  const { gl, scene, camera } = useThree();
   const [rig, setRig] = useState(null);
   const [look, setLook] = useState(() => walkerLook(getWalker()));
   const [outfit, setOutfit] = useState(() => getWalker().outfit);
@@ -213,13 +253,14 @@ export default function Walker({ camZRef, progressRef }) {
           rig.player.skin.map = rig.skinTexture;
           rig.player.skin.modelType = MODEL_TYPES[model] ?? inferModelType(canvas);
           rig.body.visible = rig.shadow.visible = true;
+          warmUp(rig, gl, scene, camera);
         },
         () => {}
       );
     return () => {
       cancelled = true;
     };
-  }, [rig, skinUrl, model]);
+  }, [rig, skinUrl, model, gl, scene, camera]);
 
   useEffect(() => {
     if (!rig) return;
@@ -237,6 +278,7 @@ export default function Walker({ camZRef, progressRef }) {
         rig.capeTexture = pixelTexture(canvas);
         rig.player.cape.map = rig.capeTexture;
         rig.player.cape.visible = true;
+        warmUp(rig, gl, scene, camera);
       },
       () => {
         if (!cancelled) rig.player.cape.visible = false;
@@ -245,11 +287,18 @@ export default function Walker({ camZRef, progressRef }) {
     return () => {
       cancelled = true;
     };
-  }, [rig, capeHash]);
+  }, [rig, capeHash, gl, scene, camera]);
 
   useEffect(() => {
-    rig?.armor.update(outfit);
-  }, [rig, outfit]);
+    if (!rig) return;
+    let cancelled = false;
+    rig.armor.update(outfit).then(() => {
+      if (!cancelled) warmUp(rig, gl, scene, camera);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [rig, outfit, gl, scene, camera]);
 
   const motion = useRef(null);
 
@@ -259,7 +308,7 @@ export default function Walker({ camZRef, progressRef }) {
     const camZ = camZRef.current;
     const { gate, atEnd } = progressRef.current;
     setFade(rig, smoothstep(gate, 0.12, 0.4)); // exactly 0 / 1 outside that range
-    // never further back than a few steps ahead of the camera
+    // its place: a few steps ahead of the camera, once the camera has come up to the gate
     const follow = Math.min(START_Z, camZ - LEAD);
 
     let m = motion.current;
@@ -267,21 +316,30 @@ export default function Walker({ camZRef, progressRef }) {
       // first frame: wherever the page already is (reloaded halfway down) —
       // facing the visitor while still waiting at the gate
       const yaw = follow < START_Z ? Math.PI : 0;
-      m = motion.current = { z: follow, phase: 0, amp: 0, yaw, facing: yaw, since: 0, bow: 0, raise: 0 };
+      m = motion.current = { z: follow, ahead: 0, camZ, drift: 0, phase: 0, amp: 0, yaw, facing: yaw, since: 0, bow: 0, raise: 0 };
     }
 
+    // how far it has walked ahead of its place on its own: on to the shrine at
+    // the end of the page, back again as soon as the page scrolls up
+    const room = Math.max(0, follow - SHRINE_Z);
+    m.ahead = atEnd ? m.ahead + WALK_SPEED * dt : m.ahead - RETURN_SPEED * dt;
+    m.ahead = THREE.MathUtils.clamp(m.ahead, 0, room);
     const lastZ = m.z;
-    m.z = Math.min(m.z, follow);
-    if (atEnd) m.z = Math.max(SHRINE_Z, m.z - WALK_SPEED * dt);
-    else if (m.z < follow) m.z = Math.min(follow, m.z + RETURN_SPEED * dt);
+    m.z = follow - m.ahead;
 
     const dz = m.z - lastZ;
     const speed = Math.abs(dz) / Math.max(dt, 1e-4);
-    if (speed > 0.3) m.facing = dz < 0 ? Math.PI : 0;
+    // which way it is heading — while it waits at the gate, the way the camera
+    // comes, so it has turned to lead the way before it sets off
+    const heading = dz !== 0 ? dz : camZ - m.camZ;
+    m.camZ = camZ;
+    if (heading !== 0) m.drift = Math.sign(heading) === Math.sign(m.drift) ? m.drift + heading : heading;
+    if (m.drift > TURN_BACK) m.facing = 0;
+    else if (m.drift < -TURN_AHEAD) m.facing = Math.PI;
     m.yaw = damp(m.yaw, m.facing, 6, dt);
-    // a very fast scroll covers metres per frame: cap the step so the legs
-    // still read as walking instead of strobing
-    m.phase += Math.min((Math.abs(dz) / STRIDE) * Math.PI * 2, 0.7);
+    // a fast scroll covers metres per frame: past a brisk walk the legs keep
+    // that pace instead of strobing
+    m.phase += Math.min((Math.abs(dz) / STRIDE) * Math.PI * 2, MAX_CADENCE * dt);
     m.amp = damp(m.amp, Math.min(1, speed / 2.2), 9, dt);
 
     const arrived = atEnd && m.z <= SHRINE_Z + 0.01;
