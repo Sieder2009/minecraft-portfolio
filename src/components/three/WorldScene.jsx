@@ -8,6 +8,7 @@ import SakuraTree from "./world/SakuraTree.jsx";
 import Horizon from "./world/Horizon.jsx";
 import PetalDrift from "./world/PetalDrift.jsx";
 import Walker from "./world/Walker.jsx";
+import Dragon from "./world/Dragon.jsx";
 import { mulberry32, range } from "./world/rng.js";
 import { onWorldPausedChange } from "../../lib/world.js";
 
@@ -79,12 +80,31 @@ function plantTrees(lite) {
 
 // Only trees in front of the walker (and a little behind) are drawn; the fog
 // swallows anything further than ~110 m anyway.
-function Forest({ lite, camZRef }) {
+// Each tree's blossom crown as a box, for the dragon to fly round.
+const CROWN_PAD = 0.5; // the blossom cards reach a little past their twigs
+function measureCrowns(groups) {
+  const crowns = [];
+  for (const g of groups) {
+    const blossom = g?.children[0]?.children[1];
+    if (!blossom?.geometry) return null;
+    blossom.updateWorldMatrix(true, false);
+    if (!blossom.geometry.boundingBox) blossom.geometry.computeBoundingBox();
+    crowns.push(blossom.geometry.boundingBox.clone().applyMatrix4(blossom.matrixWorld).expandByScalar(CROWN_PAD));
+  }
+  return crowns;
+}
+
+function Forest({ lite, camZRef, crownsRef }) {
   const trees = useMemo(() => plantTrees(lite), [lite]);
   const groups = useRef([]);
   const ahead = lite ? 90 : 100;
 
+  useEffect(() => {
+    if (crownsRef) crownsRef.current = null; // measured again on the next frame
+  }, [trees, crownsRef]);
+
   useFrame(() => {
+    if (crownsRef && !crownsRef.current) crownsRef.current = measureCrowns(groups.current.slice(0, trees.length));
     const camZ = camZRef.current;
     for (let i = 0; i < trees.length; i++) {
       const g = groups.current[i];
@@ -323,16 +343,19 @@ function AdaptiveQuality({ dpr, setDpr, min, top, onGiveUp }) {
 function WorldContents({ lite, dpr, setDpr, dprTop, onReady, onGiveUp }) {
   const camZRef = useRef(HERO.dist);
   const progressRef = useRef({ gate: 0, atEnd: false });
+  const walkerRef = useRef(null);
+  const crownsRef = useRef(null);
   return (
     <>
       <WorldEnvironment />
       <ToriiGate />
       <Sando />
-      <Forest lite={lite} camZRef={camZRef} />
+      <Forest lite={lite} camZRef={camZRef} crownsRef={crownsRef} />
       <Horizon />
       <PetalDrift count={lite ? 160 : 400} bokeh={lite ? 4 : 12} />
       <CameraRig camZRef={camZRef} progressRef={progressRef} />
-      <Walker camZRef={camZRef} progressRef={progressRef} />
+      <Walker camZRef={camZRef} progressRef={progressRef} walkerRef={walkerRef} />
+      <Dragon camZRef={camZRef} walkerRef={walkerRef} crownsRef={crownsRef} />
       <AdaptiveQuality dpr={dpr} setDpr={setDpr} min={lite ? 0.75 : 1} top={dprTop} onGiveUp={onGiveUp} />
       <ReadySignal onReady={onReady} />
     </>

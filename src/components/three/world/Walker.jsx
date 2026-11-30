@@ -77,7 +77,7 @@ function pixelTexture(canvas) {
 }
 
 // A soft contact shadow, a little towards where the sun throws shadows.
-function makeShadow() {
+export function makeShadow() {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 64;
   const ctx = canvas.getContext("2d");
@@ -170,8 +170,7 @@ function setFade(rig, fade) {
 // hundred milliseconds, right while scrolling through the gate. That happens
 // here instead, as soon as its look is in place and long before it shows —
 // for both material states (see setFade) — and its textures go up too.
-function warmUp(rig, gl, scene, camera) {
-  const was = rig.fade;
+export function compileScene(gl, scene, camera) {
   // gl.compile() walks the whole scene and trips over objects that hold a
   // material without being drawn themselves (skinview3d's cape, elytra and
   // ears groups): they step aside for the moment
@@ -181,9 +180,18 @@ function warmUp(rig, gl, scene, camera) {
   });
   try {
     stray.forEach(([o]) => (o.material = undefined));
+    gl.compile(scene, camera);
+  } finally {
+    stray.forEach(([o, material]) => (o.material = material));
+  }
+}
+
+function warmUp(rig, gl, scene, camera) {
+  const was = rig.fade;
+  try {
     for (const fade of [0.5, 1]) {
       setFade(rig, fade);
-      gl.compile(scene, camera);
+      compileScene(gl, scene, camera);
     }
     rig.group.traverse((o) => {
       for (const texture of [o.material?.map, o.material?.alphaMap]) if (texture?.image) gl.initTexture(texture);
@@ -191,7 +199,6 @@ function warmUp(rig, gl, scene, camera) {
   } catch {
     // only a head start: the walker still works without it
   } finally {
-    stray.forEach(([o, material]) => (o.material = material));
     setFade(rig, was);
   }
 }
@@ -209,7 +216,7 @@ function disposeRig(rig) {
   rig.shadow.material.dispose();
 }
 
-export default function Walker({ camZRef, progressRef }) {
+export default function Walker({ camZRef, progressRef, walkerRef }) {
   const { gl, scene, camera } = useThree();
   const [rig, setRig] = useState(null);
   const [look, setLook] = useState(() => walkerLook(getWalker()));
@@ -353,6 +360,8 @@ export default function Walker({ camZRef, progressRef }) {
     rig.body.rotation.y = m.yaw;
     rig.shadow.position.set(X + SHADOW_OFFSET.x, ground + 0.01, m.z + SHADOW_OFFSET.y);
     rig.shadow.rotation.y = m.yaw;
+    // for the dragon flying alongside (see Dragon.jsx)
+    if (walkerRef) walkerRef.current = { x: X, z: m.z, yaw: m.yaw, speed, fade: rig.fade };
 
     // --- pose (angles as in skinview3d's walking / idle animations)
     const skin = rig.player.skin;
