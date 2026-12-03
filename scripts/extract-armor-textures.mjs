@@ -65,6 +65,9 @@ for (const name of ITEMS) {
 }
 copy(path.join(SRC, "misc/enchanted_glint_armor.png"), path.join(DEST, "misc/enchanted_glint_armor.png"));
 
+// Verzauberungen: the wooden armor stand (sticks and stone base plate) the enchanted netherite set stands on
+copy(path.join(SRC, "entity/armorstand/armorstand.png"), path.join(DEST, "misc/armorstand.png"));
+
 // leather_<piece>.png × default dye, then the undyed leather_<piece>_overlay.png on top
 for (const piece of ["helmet", "chestplate", "leggings", "boots"]) {
   const base = await sharp(path.join(SRC, "item", `leather_${piece}.png`)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });

@@ -218,15 +218,6 @@ button {
   color: var(--c-ink-soft);
 }
 
-.badge::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--c-red);
-  flex-shrink: 0;
-}
-
 .badge--pop {
   border-color: var(--c-ink);
   color: var(--c-ink);
@@ -447,16 +438,6 @@ h3::before {
 .hero__letter {
   display: inline-block;
   will-change: transform;
-}
-
-.hero__title-dot {
-  display: inline-block;
-  width: 0.15em;
-  height: 0.15em;
-  margin-left: 0.15em;
-  border-radius: 50%;
-  background: var(--c-red);
-  vertical-align: 0.55em;
 }
 
 .hero__slogan {
@@ -1186,57 +1167,6 @@ h3::before {
   background: var(--c-red-dark);
 }
 
-/* ==========================================================================
-   Section dots — right-edge numbered index, like a print pagination rail
-   ========================================================================== */
-.section-dots {
-  position: fixed;
-  right: var(--space-2);
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 90;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-}
-
-.section-dots__dot {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: transparent;
-  border: 1.5px solid rgba(24, 20, 15, 0.3);
-  color: var(--c-ink-soft);
-  font-family: var(--font-body);
-  font-size: 0.6rem;
-  font-weight: 700;
-  text-decoration: none;
-  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
-}
-
-.section-dots__dot:hover,
-.section-dots__dot:focus-visible {
-  border-color: var(--c-ink);
-  color: var(--c-ink);
-  transform: scale(1.1);
-}
-
-.section-dots__dot.is-active {
-  background: var(--c-red);
-  border-color: var(--c-red);
-  color: var(--c-panel);
-}
-
-@media (max-width: 900px) {
-  .section-dots {
-    display: none;
-  }
-}
-
 /* Lenis drives scroll itself with its own easing — CSS scroll-behavior
    would double up on anchor jumps, so hand it off once Lenis is active. */
 html.lenis {
@@ -1777,18 +1707,9 @@ html.world-on .skin-panel__side {
   white-space: nowrap;
 }
 
-/* buttons and the section rail over the busy scene need their own ground */
+/* buttons over the busy scene need their own ground */
 html.world-on .btn--secondary {
   background: rgba(239, 233, 219, 0.9);
-}
-
-.section-dots__dot {
-  background: rgba(239, 233, 219, 0.88);
-  border-color: rgba(24, 20, 15, 0.45);
-}
-
-.section-dots__dot.is-active {
-  background: var(--c-red);
 }
 
 /* section headings: the sheets are narrower than the old full-bleed layout */
@@ -2493,155 +2414,433 @@ html.world-on #verzauberungen-h {
   font-size: min(clamp(2.1rem, 5.2vw, 3.8rem), calc(8vw - 4px));
 }
 
+/* the section's own colour: the purple of the enchantment glint, dark enough
+   to read as text on the paper */
+#verzauberungen {
+  --ench-purple: #5b34b0;
+}
+
 .ench-intro {
   max-width: 60ch;
   margin-bottom: var(--space-3);
 }
 
-.ench-picker {
+/* the display room: an alcove like a tokonoma, plaster between dark wooden
+   posts under a beam, the armor stand in the middle on a low wooden dais and
+   item frames on the wall to either side */
+.ench-room {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
-  gap: 6px;
-  margin-bottom: var(--space-3);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "left stand right";
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-3) 0;
+  background-color: #e3d6b8;
+  background-image: radial-gradient(rgba(24, 20, 15, 0.09) 0.6px, transparent 0.6px);
+  background-size: 4px 4px;
+  border: 10px solid #3a2a1d;
+  border-top-width: 16px;
+}
+
+.ench-room__stand {
+  grid-area: stand;
+  align-self: end;
+}
+
+/* the dais, resting on the alcove's floor */
+.ench-room__stand::after {
+  content: "";
+  display: block;
+  width: min(250px, 72%);
+  height: 14px;
+  margin: -24px auto 0;
+  background: #4a3426;
+  box-shadow:
+    inset 0 3px 0 #6b4c37,
+    inset 0 -3px 0 #2c1f16;
+}
+
+.ench-stand {
+  --stand-h: 420px;
+  display: flex;
+  flex-direction: column;
+  height: var(--stand-h);
+}
+
+.ench-stand__host,
+.ench-stand__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* a sideways drag turns the stand, an upward one still scrolls the page */
+  touch-action: pan-y;
+}
+
+/* the still picture instead of the 3D stand, with the same spots to click */
+.ench-stand__picture {
+  position: relative;
+  width: min(100%, calc(var(--stand-h) * 38 / 37));
+  aspect-ratio: 38 / 37;
+  margin: auto auto 0;
+}
+
+.ench-stand__picture canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.ench-stand__spot {
+  position: absolute;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.ench-stand__spot:hover {
+  outline: 2px solid rgba(24, 20, 15, 0.45);
+}
+
+.ench-stand__spot[data-selected] {
+  outline: 2px solid var(--c-red);
+}
+
+.ench-wall {
+  display: grid;
+  grid-template-columns: repeat(2, 76px);
+  gap: var(--space-2) 6px;
+}
+
+.ench-wall--left {
+  grid-area: left;
+}
+
+.ench-wall--right {
+  grid-area: right;
+}
+
+.ench-frame {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  width: 100%;
+  padding: 0.2rem 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--c-ink-soft);
+  text-align: center;
+  hyphens: auto;
+  cursor: pointer;
+}
+
+.ench-frame:hover,
+.ench-frame[aria-pressed="true"] {
+  color: var(--c-ink);
+}
+
+.ench-frame[aria-pressed="true"] {
+  font-weight: 800;
+}
+
+/* the game's item frame, drawn: a birch border with a dark edge around a
+   leather back, the item filling it */
+.ench-frame__box {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  background: #7a4a2c;
+  box-shadow:
+    inset 0 0 0 2px #4a2f1c,
+    inset 0 0 0 6px #c9a66b,
+    inset 0 0 0 7px #8f6c40;
+  transition: transform var(--transition-fast);
+}
+
+.ench-frame:hover .ench-frame__box {
+  transform: translateY(-2px);
+}
+
+.ench-frame[aria-pressed="true"] .ench-frame__box {
+  outline: 2px solid var(--c-red);
+  outline-offset: 2px;
+}
+
+/* the stand's five things as inventory slots, the way to them by keyboard */
+.ench-onstand {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.3rem 0.8rem;
+  margin: var(--space-2) 0 var(--space-4);
+}
+
+.ench-onstand__label {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--c-red-dark);
 }
 
 .ench-pick {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.3rem;
-  padding: 0.55rem 0.3rem 0.45rem;
-  background: var(--c-panel);
-  border: var(--line-soft);
+  gap: 0.4rem;
+  padding: 0.35rem 0.1rem 0.3rem;
+  background: none;
+  border: 0;
   border-radius: var(--radius-md);
   font: inherit;
   font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--c-ink);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--c-ink-soft);
+  text-align: center;
+  hyphens: auto;
   cursor: pointer;
-  transition: border-color var(--transition-fast), background var(--transition-fast);
 }
 
-.ench-pick img {
-  pointer-events: none;
-}
-
-.ench-pick:hover {
-  border-color: var(--c-ink);
+.ench-pick:hover,
+.ench-pick[aria-pressed="true"] {
+  color: var(--c-ink);
 }
 
 .ench-pick[aria-pressed="true"] {
-  border-color: var(--c-red);
-  box-shadow: inset 0 0 0 1px var(--c-red);
+  font-weight: 800;
 }
 
-.ench-layout {
-  display: grid;
-  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
-  gap: var(--space-3);
-  align-items: start;
-}
-
-.ench-preview {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-2);
-  background: var(--c-panel);
-  border: var(--line-soft);
-  border-radius: var(--radius-md);
-}
-
-/* the item, with a purple glint sweeping over it once it is enchanted */
-.ench-icon {
+/* an inventory slot, drawn like the game's: a hard bevel, dark at the top
+   left and light at the bottom right, no blur. --slot-pad is the room
+   between the bevel's inner edge and the item. */
+.ench-slot {
+  --slot-pad: 4px;
   position: relative;
-  width: 96px;
-  height: 96px;
+  display: block;
+  flex-shrink: 0;
+  padding: var(--slot-pad);
+  background: rgba(24, 20, 15, 0.07);
+  box-shadow:
+    inset 2px 2px 0 rgba(24, 20, 15, 0.4),
+    inset -2px -2px 0 rgba(255, 255, 255, 0.85);
+  transition: background var(--transition-fast);
 }
 
-.ench-icon img {
-  width: 100%;
-  height: 100%;
+.ench-slot img {
+  pointer-events: none;
 }
 
-.ench-icon__glint {
+/* the game's hover highlight: the slot lightens */
+.ench-pick:hover .ench-slot,
+.ench-row__toggle:hover .ench-slot {
+  background: rgba(255, 255, 255, 0.6);
+}
+
+/* the chosen item: a frame around its slot, like the hotbar's selection */
+.ench-pick[aria-pressed="true"] .ench-slot {
+  outline: 2px solid var(--c-red);
+  outline-offset: 2px;
+}
+
+/* the enchantment glint: a purple sheen on the item's own pixels (the layer
+   is masked to the item's icon) with one lighter streak, the way the game
+   draws it, rather than a glow around the item */
+.ench-glint {
   position: absolute;
   inset: 0;
   opacity: 0;
   pointer-events: none;
   -webkit-mask-size: 100% 100%;
   mask-size: 100% 100%;
-  background: linear-gradient(
-    115deg,
-    rgba(140, 80, 255, 0.35) 0%,
-    rgba(140, 80, 255, 0.35) 38%,
-    rgba(214, 170, 255, 0.95) 48%,
-    rgba(140, 80, 255, 0.35) 58%,
-    rgba(140, 80, 255, 0.35) 100%
-  );
-  background-size: 300% 100%;
+  image-rendering: pixelated;
+  background-image:
+    linear-gradient(115deg, transparent 40%, rgba(214, 180, 255, 0.85) 48%, transparent 56%),
+    linear-gradient(rgba(140, 80, 255, 0.38), rgba(140, 80, 255, 0.38));
+  background-size: 250% 100%, 100% 100%;
+  background-position: 45% 0, 0 0;
   mix-blend-mode: screen;
   transition: opacity 300ms ease;
 }
 
-.ench-icon.is-enchanted .ench-icon__glint {
+.ench-glint[data-on] {
   opacity: 1;
-  animation: ench-glint 3.2s linear infinite;
 }
 
-.ench-icon.is-enchanted img {
-  filter: drop-shadow(0 0 6px rgba(150, 90, 255, 0.55));
+.ench-icon {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
 }
 
-@keyframes ench-glint {
-  from {
-    background-position: 100% 0;
+.ench-icon img {
+  pointer-events: none;
+}
+
+.ench-layout {
+  display: grid;
+  grid-template-columns: minmax(250px, 300px) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+/* the panel stays in view while the list scrolls past it, so every change
+   shows in the tooltip at once; only where the whole column fits the screen */
+@media (min-width: 861px) and (min-height: 700px) {
+  .ench-side {
+    position: sticky;
+    top: var(--space-3);
   }
-  to {
-    background-position: -50% 0;
-  }
 }
 
-/* the in-game tooltip: the one dark thing in the section, on purpose */
+/* the open item: its slot and name over its tooltip */
+.ench-detail__head {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin-bottom: var(--space-2);
+}
+
+.ench-detail__head h3 {
+  margin: 0;
+}
+
+.ench-detail__count {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+}
+
+.ench-slot--big {
+  --slot-pad: 6px;
+}
+
+.ench-back {
+  margin-top: var(--space-2);
+  padding: 0;
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--c-red-dark);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* everything at once: every item's tooltip, as the game would show it */
+.ench-overview .ench-group__head {
+  margin-bottom: var(--space-2);
+}
+
+.ench-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 0.75rem;
+}
+
+.ench-card {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  background: none;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--transition-fast);
+}
+
+.ench-card:hover {
+  transform: translateY(-2px);
+}
+
+.ench-card .mc-tooltip {
+  display: block;
+  height: 100%;
+  font-size: 0.78rem;
+}
+
+/* the item in the corner, for finding it at a glance; the tooltip's lines
+   stay as the game sets them */
+.ench-card__icon {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.6rem;
+}
+
+/* the in-game tooltip: near-black, a purple frame inside a dark edge whose
+   corner pixels are cut off, text with the game's hard shadow (the colour
+   at a quarter of its brightness) */
 .mc-tooltip {
+  position: relative;
   align-self: stretch;
-  padding: 0.55rem 0.75rem 0.6rem;
-  background: rgba(16, 0, 16, 0.94);
-  border: 2px solid #1b0a2e;
-  box-shadow: inset 0 0 0 1px rgba(80, 0, 255, 0.45);
-  border-radius: 2px;
+  padding: 0.6rem 0.85rem 0.65rem;
+  background: #100010;
   font-family: "SFMono-Regular", Consolas, monospace;
   font-size: 0.82rem;
-  line-height: 1.45;
+  line-height: 1.5;
+  clip-path: polygon(
+    0 2px, 2px 2px, 2px 0, calc(100% - 2px) 0, calc(100% - 2px) 2px, 100% 2px,
+    100% calc(100% - 2px), calc(100% - 2px) calc(100% - 2px), calc(100% - 2px) 100%,
+    2px 100%, 2px calc(100% - 2px), 0 calc(100% - 2px)
+  );
 }
 
-.mc-tooltip p {
+.mc-tooltip::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border: 2px solid;
+  border-image: linear-gradient(rgba(80, 0, 255, 0.6), rgba(40, 0, 127, 0.6)) 1;
+  pointer-events: none;
+}
+
+.mc-tooltip__name,
+.mc-tooltip__line {
+  display: block;
   margin: 0;
   color: #aaaaaa;
+  text-shadow: 2px 2px 0 #2a2a2a;
 }
 
 .mc-tooltip .mc-tooltip__name {
   color: #ffffff;
+  text-shadow: 2px 2px 0 #3f3f3f;
   margin-bottom: 0.15rem;
 }
 
 .mc-tooltip .mc-tooltip__name[data-enchanted] {
   color: #55ffff;
+  text-shadow: 2px 2px 0 #153f3f;
 }
 
 .mc-tooltip .mc-tooltip__line[data-curse] {
   color: #ff5555;
+  text-shadow: 2px 2px 0 #3f1515;
 }
 
 .mc-tooltip .mc-tooltip__line--empty {
   font-style: italic;
-  color: #6f6f6f;
+  color: #8a8a8a;
+  text-shadow: none;
 }
 
+/* stacked at full width under the panel, like the table's option buttons:
+   side by side they don't fit the column */
 .ench-actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: 0.4rem;
   margin-top: var(--space-2);
 }
@@ -2663,80 +2862,118 @@ html.world-on #verzauberungen-h {
   color: var(--c-red-dark);
 }
 
-.ench-best h3 {
-  margin-top: var(--space-2);
+.ench-tip {
+  margin: var(--space-1) 0 0;
+  font-size: 0.85rem;
 }
 
-.ench-best__list li {
-  padding: 0.3rem 0;
-  border-bottom: var(--line-soft);
-  font-size: 0.9rem;
+.ench-tip__label {
+  display: block;
+  margin-bottom: 0.2rem;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--c-red-dark);
 }
 
-.ench-best__list strong {
+/* the list, in groups: a ruled heading, then plain lines, no cards */
+.ench-group + .ench-group {
+  margin-top: var(--space-3);
+}
+
+.ench-group__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 1rem;
+  padding-bottom: 0.5rem;
+  border-bottom: var(--line);
+}
+
+.ench-group__head h3 {
+  margin: 0;
+}
+
+/* the groups of an item's list: one level below its name, in the look of the
+   site's h3 */
+.ench-group__head h4 {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 0.85rem;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
   color: var(--c-ink);
 }
 
-.ench-best__or {
-  color: var(--c-ink-soft);
+.ench-group__head h4::before {
+  content: "";
+  flex-shrink: 0;
+  width: 22px;
+  height: 1.5px;
+  background: var(--c-red);
 }
 
-.ench-best__optional {
-  margin: 0.5rem 0 0;
-  font-size: 0.85rem;
+/* the red dash marks the recommendation; the other groups get ink */
+.ench-group:not([data-group="best"]) h4::before {
+  background: var(--c-ink-soft);
 }
 
-.ench-best__tip {
-  margin: 0.75rem 0 0;
-  padding-left: 0.75rem;
-  border-left: 2px solid var(--c-red);
-  font-size: 0.85rem;
-}
-
-/* every enchantment that fits the item */
-.ench-list {
-  display: grid;
-  gap: 6px;
+.ench-group__note {
+  margin: 0;
+  font-size: 0.8rem;
 }
 
 .ench-row {
-  padding: 0.65rem 0.8rem;
-  background: rgba(250, 247, 238, 0.7);
-  border: var(--line-soft);
-  border-radius: var(--radius-md);
-  transition: border-color var(--transition-fast), background var(--transition-fast);
+  padding: 0.6rem 0 0.65rem;
 }
 
-.ench-row[data-on] {
-  background: var(--c-panel);
-  border-color: rgba(120, 70, 220, 0.6);
-  box-shadow: inset 3px 0 0 rgba(120, 70, 220, 0.75);
+.ench-row + .ench-row {
+  border-top: var(--line-soft);
 }
 
-.ench-row[data-blocked] {
-  opacity: 0.62;
-}
-
+/* a hanging indent: the book hangs out to the left, so whatever wraps onto a
+   second line (the levels on a phone) lines up with the name and the text */
 .ench-row__head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.35rem 0.5rem;
+  gap: 0.35rem 0.75rem;
+  padding-left: calc(36px + 0.75rem);
 }
 
+/* the enchantment's name with its book: the book sits in the slot while the
+   enchantment is on; while it is off the slot holds only its outline, like
+   the game's empty slots */
 .ench-row__toggle {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.75rem;
+  margin-left: calc(-36px - 0.75rem);
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  color: inherit;
+  text-align: left;
   cursor: pointer;
 }
 
-.ench-row__toggle input {
-  width: 1.05rem;
-  height: 1.05rem;
-  margin: 0;
-  accent-color: #7846dc;
-  cursor: pointer;
+.ench-book {
+  --slot-pad: 2px;
+}
+
+.ench-row__toggle[aria-pressed="false"] .ench-book img {
+  filter: brightness(0) opacity(0.22);
+}
+
+.ench-row__toggle[aria-pressed="false"]:hover .ench-book img {
+  filter: brightness(0) opacity(0.4);
 }
 
 .ench-row__name {
@@ -2744,63 +2981,49 @@ html.world-on #verzauberungen-h {
   color: var(--c-ink);
 }
 
-.ench-row[data-role="curse"] .ench-row__name {
+.ench-row__toggle:hover .ench-row__name {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.ench-row[data-curse] .ench-row__name {
   color: var(--c-red-dark);
 }
 
-.ench-tag {
-  display: inline-block;
-  padding: 0.1em 0.55em;
-  border: 1px solid var(--c-ink-soft);
-  border-radius: 999px;
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 1px;
-  text-transform: uppercase;
+.ench-row__instead {
+  font-size: 0.8rem;
   color: var(--c-ink-soft);
-  vertical-align: middle;
 }
 
-.ench-row[data-role="best"] .ench-tag:first-of-type {
-  border-color: var(--c-red);
-  background: var(--c-red);
-  color: var(--c-panel);
-}
-
-.ench-row[data-role="curse"] .ench-tag,
-.ench-table .ench-tag:not(.ench-tag--treasure) {
-  border-color: var(--c-red-dark);
-  color: var(--c-red-dark);
-}
-
-.ench-tag--treasure {
-  border-color: rgba(120, 70, 220, 0.7);
-  color: #5a32a8;
-}
-
+/* the levels in roman numerals, as square keys side by side */
 .ench-levels {
   display: inline-flex;
   margin-left: auto;
-  border: var(--line-soft);
-  border-radius: 999px;
-  overflow: hidden;
 }
 
 .ench-level {
-  min-width: 2.1rem;
-  padding: 0.2rem 0.45rem;
-  border: 0;
-  border-left: var(--line-soft);
+  position: relative;
+  min-width: 1.95rem;
+  margin-left: -1px;
+  padding: 0.22rem 0.4rem;
+  border: 1px solid rgba(24, 20, 15, 0.3);
   background: transparent;
   font: inherit;
   font-size: 0.72rem;
   font-weight: 700;
+  line-height: 1.3;
   color: var(--c-ink-soft);
   cursor: pointer;
 }
 
 .ench-level:first-child {
-  border-left: 0;
+  margin-left: 0;
+  border-radius: 2px 0 0 2px;
+}
+
+.ench-level:last-child {
+  border-radius: 0 2px 2px 0;
 }
 
 .ench-level:hover {
@@ -2809,27 +3032,53 @@ html.world-on #verzauberungen-h {
 }
 
 .ench-level[aria-pressed="true"] {
+  z-index: 1;
   background: var(--c-ink);
+  border-color: var(--c-ink);
   color: var(--c-panel);
 }
 
 .ench-level:focus-visible {
-  outline-offset: -2px;
+  z-index: 2;
+  outline-offset: 1px;
+}
+
+/* text and notes line up with the name, past the book's slot (36px) */
+.ench-row__text,
+.ench-row__meta {
+  margin: 0.3rem 0 0 calc(36px + 0.75rem);
 }
 
 .ench-row__text {
-  margin: 0.3rem 0 0;
-  font-size: 0.85rem;
+  font-size: 0.86rem;
 }
 
 .ench-row__meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.1rem 0.8rem;
-  margin: 0.25rem 0 0;
-  font-size: 0.75rem;
-  color: var(--c-ink-soft);
-  opacity: 0.85;
+  gap: 0.1rem 0.9rem;
+  margin-top: 0.2rem;
+  font-size: 0.76rem;
+}
+
+.ench-row__meta strong {
+  color: var(--c-ink);
+}
+
+/* "Schatz" and "Fluch": a word in small capitals, not a badge */
+.ench-mark {
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+
+.ench-mark--treasure {
+  color: var(--ench-purple);
+}
+
+.ench-mark--curse {
+  color: var(--c-red-dark);
 }
 
 /* the whole list */
@@ -2879,8 +3128,8 @@ html.world-on #verzauberungen-h {
   color: var(--c-ink);
 }
 
-.ench-table tbody th .ench-tag {
-  margin-left: 0.4rem;
+.ench-table tbody th .ench-mark {
+  margin-left: 0.5rem;
 }
 
 .ench-table td {
@@ -2892,17 +3141,41 @@ html.world-on #verzauberungen-h {
   font-size: 0.78rem;
 }
 
-@media (max-width: 760px) {
+/* one column: the item's tooltip above its list; in the room the stand goes
+   on top and the wall's frames below it, four to a line */
+@media (max-width: 860px) {
   .ench-layout {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
   }
 
-  .ench-picker {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+  .ench-room {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "stand stand"
+      "left right";
+    gap: var(--space-3) 6px;
+    padding: var(--space-2) var(--space-2) var(--space-3);
+    border-width: 8px;
+    border-top-width: 12px;
   }
 
+  .ench-wall {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ench-stand {
+    --stand-h: 340px;
+  }
+}
+
+@media (max-width: 760px) {
   .ench-pick {
-    font-size: 0.64rem;
+    font-size: 0.68rem;
+  }
+
+  .mc-tooltip {
+    font-size: 0.76rem;
   }
 
   .ench-levels {

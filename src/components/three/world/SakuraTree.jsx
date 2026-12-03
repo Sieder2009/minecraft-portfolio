@@ -22,6 +22,8 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { mulberry32, makeNoise2D, fbm } from "./rng.js";
 import { WORLD } from "./WorldEnvironment.jsx";
+import { bySeason } from "../../../lib/season.js";
+import { WINTER, coverWithSnow } from "./snow.js";
 
 // ---------------------------------------------------------------------------
 // tunables
@@ -41,6 +43,44 @@ const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 const SUN = new V(...WORLD.sunDir).normalize();
+
+// ---------------------------------------------------------------------------
+// the season (see lib/season.js): blossom in spring, leaves in summer, red and
+// gold in autumn, bare and snowy in winter. The crown keeps its shape and only
+// changes colour; in winter it is not drawn at all and the snow sits on the
+// branches instead. What lies on the ground under the tree follows along.
+// ---------------------------------------------------------------------------
+const SPRING = {
+  crown: {
+    shade: "#f0d6df", bounce: "#f08fb1", back: [1.0, 0.66, 0.74],
+    c: ["#fff6f8", "#fdeef2", "#f6cbd8", "#f0a6c1", "#e48dae"], centre: "#dc7096",
+    leafA: "#9a7350", leafB: "#a3bb6a",
+  },
+  fallen: { cols: ["#fdf0f4", "#fbe1e9", "#f7cdda", "#f3bccd", "#fff5f8", "#efaac1"], haze: [246, 196, 214], single: ["#fdeef2", "#f8d3de", "#f2b9cb", "#eaa2bb"] },
+  crownShadow: true,
+};
+const LOOK = bySeason({
+  spring: SPRING,
+  summer: {
+    crown: {
+      shade: "#cfdcb8", bounce: "#86ad5c", back: [0.82, 1.0, 0.62],
+      c: ["#d6e6a6", "#bcd58a", "#9cc06b", "#7fa651", "#658c40"], centre: "#56793a",
+      leafA: "#5f7f3a", leafB: "#94b65c",
+    },
+    fallen: null,
+    crownShadow: true,
+  },
+  autumn: {
+    crown: {
+      shade: "#efd2b4", bounce: "#de7a3c", back: [1.0, 0.72, 0.45],
+      c: ["#f6cf78", "#eea152", "#dc7238", "#c4502e", "#a23826"], centre: "#8a2e22",
+      leafA: "#8a5a2c", leafB: "#d0a048",
+    },
+    fallen: { cols: ["#e8b15a", "#d98c3a", "#c4562c", "#e2b04f", "#a8432a", "#cf7a35"], haze: [214, 150, 90], single: ["#e2a24c", "#d07a36", "#b8492b", "#e6bd5c"] },
+    crownShadow: true,
+  },
+  winter: { crown: null, fallen: null, crownShadow: false },
+});
 
 // ---------------------------------------------------------------------------
 // bark texture (tileable, greyscale multiplier): dark grey-brown plates, deep
@@ -452,18 +492,21 @@ function paintDecal(ctx) {
   const noise = makeNoise2D(9001);
   const pm = 512 / DECAL_DRIFT_M; // pixels per metre in the drift cell
 
-  // ---- petal drift -------------------------------------------------------
+  // ---- petal drift (leaves in autumn; nothing in summer and winter) --------
+  const fallen = LOOK.fallen;
+  if (fallen) {
+  const [hr, hg, hb] = fallen.haze;
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, 512, 512);
   ctx.clip();
   let g = ctx.createRadialGradient(256, 256, 0, 256, 256, 3.3 * pm);
-  g.addColorStop(0, "rgba(246,192,212,0.18)");
-  g.addColorStop(0.55, "rgba(246,196,214,0.11)");
-  g.addColorStop(1, "rgba(246,200,216,0)");
+  g.addColorStop(0, `rgba(${hr},${hg - 4},${hb - 2},0.18)`);
+  g.addColorStop(0.55, `rgba(${hr},${hg},${hb},0.11)`);
+  g.addColorStop(1, `rgba(${hr},${hg + 4},${hb + 2},0)`);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 512, 512);
-  const cols = ["#fdf0f4", "#fbe1e9", "#f7cdda", "#f3bccd", "#fff5f8", "#efaac1"];
+  const cols = fallen.cols;
   const petal = (x, y, a) => {
     ctx.save();
     ctx.translate(x, y);
@@ -498,6 +541,7 @@ function paintDecal(ctx) {
     }
   }
   ctx.restore();
+  }
 
   // ---- contact shadow ----------------------------------------------------
   g = ctx.createRadialGradient(640, 128, 0, 640, 128, 124);
@@ -572,9 +616,10 @@ function buildDecalTexture() {
         const o = (y * W + x) * 4;
         if (data[o + 3] >= 40) continue;
         if (x < 512) {
-          data[o] = 246;
-          data[o + 1] = 204;
-          data[o + 2] = 219;
+          const haze = LOOK.fallen?.haze ?? [246, 204, 219];
+          data[o] = haze[0];
+          data[o + 1] = haze[1];
+          data[o + 2] = haze[2];
         } else {
           data[o] = 36;
           data[o + 1] = 28;
@@ -655,6 +700,7 @@ const blossomFragment = /* glsl */ `
   uniform vec3 uSunCol;
   uniform vec3 uShadeCol;
   uniform vec3 uBounce;
+  uniform vec3 uBackTint;
   uniform vec3 uC0;
   uniform vec3 uC1;
   uniform vec3 uC2;
@@ -720,7 +766,7 @@ const blossomFragment = /* glsl */ `
     // translucent petals glow when the sun is behind them
     vec3 V = normalize(cameraPosition - vWp);
     float back = pow(clamp(dot(-V, uSunDir) * 0.5 + 0.5, 0.0, 1.0), 3.0) * (1.0 - sun * 0.6);
-    col += albedo * vec3(1.0, 0.66, 0.74) * back * 0.3 * mix(0.5, 1.0, ao);
+    col += albedo * uBackTint * back * 0.3 * mix(0.5, 1.0, ao);
 
     // soft shoulder so bright clumps do not clip flat
     vec3 hi = max(col - 0.9, 0.0);
@@ -738,9 +784,11 @@ function createShared() {
   const blossomTex = buildBlossomAtlas();
   const decalTex = buildDecalTexture();
 
-  const bark = new THREE.MeshLambertMaterial({ vertexColors: true, map: barkTex });
+  // in winter the snow lies along the upper side of every limb and twig
+  const bark = coverWithSnow(new THREE.MeshLambertMaterial({ vertexColors: true, map: barkTex }), 0.9, 0.2);
 
   const col = (h) => new THREE.Color(h);
+  const crown = LOOK.crown ?? SPRING.crown; // (winter: the crown is not drawn)
   const uniforms = THREE.UniformsUtils.merge([
     THREE.UniformsLib.fog,
     {
@@ -749,16 +797,17 @@ function createShared() {
       uA2C: { value: 0 },
       uSunDir: { value: SUN.clone() },
       uSunCol: { value: new THREE.Color().setRGB(1.0, 0.97, 0.92) },
-      uShadeCol: { value: col("#f0d6df") },
-      uBounce: { value: col("#f08fb1") },
-      uC0: { value: col("#fff6f8") },
-      uC1: { value: col("#fdeef2") },
-      uC2: { value: col("#f6cbd8") },
-      uC3: { value: col("#f0a6c1") },
-      uC4: { value: col("#e48dae") },
-      uCentre: { value: col("#dc7096") },
-      uLeafA: { value: col("#9a7350") },
-      uLeafB: { value: col("#a3bb6a") },
+      uShadeCol: { value: col(crown.shade) },
+      uBounce: { value: col(crown.bounce) },
+      uBackTint: { value: new THREE.Vector3(...crown.back) },
+      uC0: { value: col(crown.c[0]) },
+      uC1: { value: col(crown.c[1]) },
+      uC2: { value: col(crown.c[2]) },
+      uC3: { value: col(crown.c[3]) },
+      uC4: { value: col(crown.c[4]) },
+      uCentre: { value: col(crown.centre) },
+      uLeafA: { value: col(crown.leafA) },
+      uLeafB: { value: col(crown.leafB) },
     },
   ]);
   const blossom = new THREE.ShaderMaterial({
@@ -1466,15 +1515,15 @@ function buildGround(rnd, q, crown, seed) {
   const sz = -SUN.z / SUN.y;
   const shadowRot = Math.atan2(sz, sx);
   const rw = crown.rx * 1.15;
-  // dappled crown shadow (elongated along the shadow direction)
-  quad(crown.cx + sx * H * 0.85, crown.cz + sz * H * 0.85, rw * 1.08, rw * 0.82, shadowRot, 0.05, U(512), W(256), U(1024), W(512), white);
+  // dappled crown shadow (elongated along the shadow direction) - a bare winter tree throws hardly any
+  if (LOOK.crownShadow) quad(crown.cx + sx * H * 0.85, crown.cz + sz * H * 0.85, rw * 1.08, rw * 0.82, shadowRot, 0.05, U(512), W(256), U(1024), W(512), white);
   // contact shadow under the trunk
   quad(0, 0, 1.35, 1.35, 0, 0.054, U(512), 0, U(768), W(256), white);
-  // drift of fallen petals + pink haze, pushed a little downwind
-  quad(0.5, -0.35, DECAL_DRIFT_M / 2, DECAL_DRIFT_M / 2, (seed * 2.1) % TAU, 0.058, 0, 0, U(512), 1, white);
+  // drift of fallen petals + pink haze, pushed a little downwind (leaves in autumn, none in summer / winter)
+  if (LOOK.fallen) quad(0.5, -0.35, DECAL_DRIFT_M / 2, DECAL_DRIFT_M / 2, (seed * 2.1) % TAU, 0.058, 0, 0, U(512), 1, white);
   // a few larger single petals for close-up sparkle
-  const nP = Math.round(46 * q);
-  const pc = [C("#fdeef2"), C("#f8d3de"), C("#f2b9cb"), C("#eaa2bb")];
+  const nP = LOOK.fallen ? Math.round(46 * q) : 0;
+  const pc = (LOOK.fallen?.single ?? []).map(C);
   for (let i = 0; i < nP; i++) {
     const r = 0.45 + Math.pow(rnd(), 0.8) * (crown.rx * 0.7);
     const a = rnd() * TAU;
@@ -1530,7 +1579,8 @@ export default function SakuraTree({ seed = 1, position = [0, 0, 0], rotationY =
   return (
     <group position={position} rotation={[0, rotationY, 0]} scale={scale}>
       <mesh geometry={g.bark} material={m.bark} dispose={null} />
-      <mesh geometry={g.blossom} material={m.blossom} dispose={null} />
+      {/* winter: bare; the mesh stays in place (WorldScene measures the crowns from it) */}
+      <mesh geometry={g.blossom} material={m.blossom} visible={!WINTER} dispose={null} />
       {g.ground && <mesh geometry={g.ground} material={m.ground} rotation={[0, -rotationY, 0]} renderOrder={1} dispose={null} />}
     </group>
   );

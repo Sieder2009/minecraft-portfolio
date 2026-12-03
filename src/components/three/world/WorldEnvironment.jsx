@@ -1,10 +1,14 @@
 import { useMemo } from "react";
 import * as THREE from "three";
+import { bySeason } from "../../../lib/season.js";
 
 // Shared look of the whole 3D world — sky, fog and light. Every asset is tuned
 // against this one environment, so it stays the single source of truth.
 // The palette leans on the site's "washi paper" cream so
 // distance dissolves into the page instead of into a foreign sky colour.
+// The air changes a little with the season (see lib/season.js): cool and
+// clear over the snow in winter, golden in autumn. The fog only moves a step
+// away from the page colour, so the distance still melts into the paper.
 export const WORLD = {
   paper: "#efe9db", // same as --c-bg
   fog: "#efe4d5",
@@ -17,6 +21,20 @@ export const WORLD = {
   fogDensity: 0.017,
   // the world's axes: the path runs down -Z from the gate at the origin
   sunDir: [-0.55, 0.62, 0.56],
+  ...bySeason({
+    spring: {},
+    summer: { skyTop: "#bfd5ec", skyHorizon: "#f3ecdf", sun: "#fff3dc", hemiGround: "#a9a27e" },
+    autumn: { fog: "#efe1cd", skyTop: "#cdd6e0", skyHorizon: "#f6e6d2", skyGround: "#eadac3", sun: "#ffe6c4", hemiGround: "#b8996f" },
+    winter: {
+      fog: "#ebe8e2",
+      skyTop: "#c4d2e2",
+      skyHorizon: "#f1efea",
+      skyGround: "#e7e4de",
+      sun: "#fff7ec",
+      hemiSky: "#e1e8f1",
+      hemiGround: "#d9d6d0", // light thrown back up by the snow
+    },
+  }),
 };
 
 const skyVertex = /* glsl */ `

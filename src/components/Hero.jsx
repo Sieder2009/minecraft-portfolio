@@ -27,12 +27,6 @@ export default function Hero({ content }) {
       const revealTl = gsap
         .timeline({ paused: true, defaults: { ease: EASE.out } })
         .to(letters, { yPercent: 0, duration: 0.9, stagger: 0.035 })
-        .fromTo(
-          ".hero__title-dot",
-          { scale: 0 },
-          { scale: 1, duration: 0.4, ease: "back.out(3)" },
-          "-=0.35"
-        )
         .from(".hero__reveal", { autoAlpha: 0, y: 18, duration: 0.7, stagger: 0.08 }, "-=0.5");
 
       const CUE_SHAFT = 16;
@@ -104,7 +98,6 @@ export default function Hero({ content }) {
                 <span className="hero__letter">{char}</span>
               </span>
             ))}
-            <span className="hero__title-dot" aria-hidden="true" />
           </span>
         </h1>
 

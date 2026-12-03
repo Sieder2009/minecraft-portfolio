@@ -20,6 +20,8 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { mulberry32, range, makeNoise2D, fbm } from "./rng.js";
 import { WORLD } from "./WorldEnvironment.jsx";
+import { bySeason } from "../../../lib/season.js";
+import { WINTER, SNOW_GLSL, coverWithSnow } from "./snow.js";
 
 export const PATH = {
   halfWidth: 1.7,
@@ -706,6 +708,15 @@ vec3 groundPalette(vec2 p) { return groundPaletteD(p, 0.0); }
 
 // Fallen blossom: density field (drifts against the kerb and under the tree ranks) + a mask read
 // from the two ground-detail samples (B = sparse specks everywhere, A = dense drift specks).
+// It follows the season: petals in spring, red and gold leaves in autumn, nothing in summer, and
+// in winter the snow lies over all of it.
+const AUTUMN_GRASS = bySeason({ autumn: new THREE.Color(1.18, 1.0, 0.68), spring: null });
+const FALLEN = bySeason({
+  spring: { amount: 1, pale: "#f9dce5", deep: "#ea9db8" },
+  summer: { amount: 0, pale: "#f9dce5", deep: "#ea9db8" },
+  autumn: { amount: 1, pale: "#d9a04a", deep: "#b0452a" },
+  winter: { amount: 0, pale: "#f9dce5", deep: "#ea9db8" },
+});
 const PETAL_GLSL = /* glsl */ `
 float petalDrift(vec2 p) {
   float ax = abs(p.x);
@@ -718,15 +729,39 @@ float petalDrift(vec2 p) {
   return clamp(kerb * 0.95 * (0.6 + 0.4 * clumpy) + (rank * 0.9 + outer * 0.45) * clumpy, 0.0, 1.0);
 }
 float petalMask(vec4 d1, vec4 d2, float wBase, float wDrift) {
-  return clamp(max(d1.b, d2.b) * wBase + d2.a * wDrift + 0.4 * d1.a * wDrift * wDrift, 0.0, 1.0);
+  return clamp(max(d1.b, d2.b) * wBase + d2.a * wDrift + 0.4 * d1.a * wDrift * wDrift, 0.0, 1.0) * ${FALLEN.amount.toFixed(2)};
 }
 vec3 petalAlbedo(vec2 p) {
   vec4 m = texture2D(uMacro, p * 2.71 + vec2(0.41, 0.83));
-  return mix(${glslVec(alb("#f9dce5", 0.97))}, ${glslVec(alb("#ea9db8", 0.97))}, smoothstep(0.3, 0.72, m.b));
+  return mix(${glslVec(alb(FALLEN.pale, 0.97))}, ${glslVec(alb(FALLEN.deep, 0.97))}, smoothstep(0.3, 0.72, m.b));
 }
 `;
 
 const ROT_GLSL = /* glsl */ `const mat2 ROT = mat2(0.883, 0.469, -0.469, 0.883);`;
+
+// Winter (see snow.js). The verges lie under snow, with a few thin patches where the grass shows;
+// the gravel is snowed over; the paving is swept, so snow is left only in the joints, along the
+// border stones and in thin patches.
+const TERRAIN_SNOW = /* glsl */ `{
+  float sn1 = texture2D(uMacro, p * 0.043 + vec2(0.61, 0.27)).r;
+  float sn2 = texture2D(uMacro, p * 0.19 + vec2(0.15, 0.82)).g;
+  float bare = smoothstep(0.64, 0.8, sn1 * 0.65 + sn2 * 0.35 + (lum - 1.0) * 0.08);
+  float cover = 1.0 - bare * 0.8;
+  col = mix(col, SNOW_ALBEDO * (0.95 + 0.05 * lum), cover);
+  totalEmissiveRadiance += SNOW_GLOW * cover;
+}`;
+const GRAVEL_SNOW = /* glsl */ `{
+  float cover = 0.92;
+  diffuseColor.rgb = mix(diffuseColor.rgb, SNOW_ALBEDO * (0.95 + 0.05 * mc2.g), cover);
+  totalEmissiveRadiance += SNOW_GLOW * cover;
+  gvRake *= 0.35;
+}`;
+const PAVING_SNOW = /* glsl */ `{
+  float thin = smoothstep(0.5, 0.8, d1.r * 0.6 + d2.g * 0.4 + (gl.a - 0.5) * 0.35);
+  float cover = clamp(0.12 + 0.6 * edgeW + 0.8 * jointCov + 0.45 * thin, 0.0, 1.0);
+  col = mix(col, SNOW_ALBEDO * (0.93 + 0.07 * gr.r), cover);
+  totalEmissiveRadiance += SNOW_GLOW * cover;
+}`;
 
 /* ------------------------------------------------------------------ */
 /* paving layout                                                        */
@@ -894,6 +929,7 @@ function makePavingMaterial(grain, ground, macro, mossColor) {
         ${ROT_GLSL}
         ${MACRO_DECL}
         ${PETAL_GLSL}
+        ${SNOW_GLSL}
         const vec3 J_DARK = ${glslVec(alb("#3b3630", 1))};
         const vec3 J_MOSS = ${glslVec(alb("#43552f", 1))};
         vec2 pvBev = vec2(0.0);`
@@ -959,6 +995,7 @@ function makePavingMaterial(grain, ground, macro, mossColor) {
 
           vec3 col = mix(slab, jointCol, jointCov);
           col = mix(col, petalAlbedo(pp), pm * (1.0 - jointCov) * 0.95);
+          ${WINTER ? PAVING_SNOW : ""}
           diffuseColor.rgb = col;
         }`
       )
@@ -1075,6 +1112,7 @@ function makeGravelMaterial(gravel, ground, macro) {
         ${ROT_GLSL}
         ${MACRO_DECL}
         ${PETAL_GLSL}
+        ${SNOW_GLSL}
         float gvRake = 0.0;`
       )
       .replace(
@@ -1102,6 +1140,7 @@ function makeGravelMaterial(gravel, ground, macro) {
           vec4 d2 = texture2D(uGround, ROT * p * 0.37 + vec2(0.31, 0.77));
           float pm = petalMask(d1, d2, 0.75, smoothstep(0.24, 0.72, petalDrift(p)) * 0.85);
           diffuseColor.rgb = mix(diffuseColor.rgb, petalAlbedo(p), pm * 0.95);
+          ${WINTER ? GRAVEL_SNOW : ""}
         }`
       )
       .replace(
@@ -1137,7 +1176,8 @@ function makeGroundMaterial(ground, macro) {
         ${ROT_GLSL}
         ${MACRO_DECL}
         ${GROUND_GLSL}
-        ${PETAL_GLSL}`
+        ${PETAL_GLSL}
+        ${SNOW_GLSL}`
       )
       .replace(
         "#include <color_fragment>",
@@ -1160,6 +1200,7 @@ function makeGroundMaterial(ground, macro) {
           // fallen blossom
           float pm = petalMask(d1, d2, 1.0, smoothstep(0.2, 0.62, petalDrift(p)));
           col = mix(col, petalAlbedo(p) * (0.88 + 0.16 * lum), pm * 0.95);
+          ${WINTER ? TERRAIN_SNOW : ""}
           diffuseColor.rgb = col;
         }`
       );
@@ -1588,7 +1629,7 @@ function buildWorld(aniso) {
     }
   }
   const propsGeo = track(props.geometry());
-  const stoneStatic = track(makeStoneMaterial(grain, mossColor));
+  const stoneStatic = track(coverWithSnow(makeStoneMaterial(grain, mossColor), 1, 0.45));
   addMesh(new THREE.Mesh(propsGeo, stoneStatic));
 
   // --- flagstones (instanced flat cells, all detail is analytic in the shader) -------
@@ -1616,11 +1657,14 @@ function buildWorld(aniso) {
   }
   addMesh(slabMesh);
 
-  // --- petals ----------------------------------------------------------------
-  {
+  // --- petals (leaves in autumn; none in summer, under the snow in winter) -----
+  if (FALLEN.amount > 0) {
     const petalGeo = track(makePetalGeometry());
     const petalMat = track(makeSpriteMaterial({ emissive: [0.14, 0.09, 0.1] }));
-    const petalCols = [alb("#ffe7ec", 0.9), alb("#fbd5de", 0.9), alb("#f7c6d3", 0.9), alb("#fff4f2", 0.9), alb("#f4b9cb", 0.85)];
+    const petalCols = bySeason({
+      spring: ["#ffe7ec", "#fbd5de", "#f7c6d3", "#fff4f2", "#f4b9cb"],
+      autumn: ["#d98c3a", "#c4562c", "#e2b04f", "#a8432a", "#cf7a35"],
+    }).map((hex, i) => alb(hex, i === 4 ? 0.85 : 0.9));
     const list = [];
     const zAt = () => PAVE_Z0 - 4 - 100 * rnd() ** 1.35;
     // paving: a few, more towards the edges
@@ -1665,8 +1709,8 @@ function buildWorld(aniso) {
     addMesh(mesh);
   }
 
-  // --- grass tufts (clumps) --------------------------------------------------
-  {
+  // --- grass tufts (clumps): under the snow in winter --------------------------
+  if (!WINTER) {
     const tuftGeo = track(makeTuftGeometry());
     const tuftMat = track(makeTuftMaterial(macroTex, uniforms));
     const list = [];
@@ -1701,6 +1745,7 @@ function buildWorld(aniso) {
       const k = 0.85 + rnd() * 0.35;
       if (dry) col.setRGB(1.2 * k, 1.05 * k, 0.8 * k);
       else col.setRGB(k * (0.95 + rnd() * 0.15), k, k * 0.95);
+      if (AUTUMN_GRASS) col.multiply(AUTUMN_GRASS);
       mesh.setColorAt(i, col);
     });
     addMesh(mesh);

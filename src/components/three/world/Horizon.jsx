@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { mulberry32, makeNoise2D, fbm } from "./rng.js";
 import { WORLD } from "./WorldEnvironment.jsx";
+import { SEASON, bySeason } from "../../../lib/season.js";
 
 // Horizon — the far end of the world (z = -139 ... -326).
 //
@@ -28,6 +29,10 @@ import { WORLD } from "./WorldEnvironment.jsx";
 // (and a touch cooler), low = milkier (valley mist that matches the world's
 // exp2 fog near the ground so the seam to the ground plane is invisible).
 // Colours are picked directly in sRGB like the rest of the `flat` world.
+//
+// It follows the season like the near world (see LOOK / ART below): blossom in
+// spring, fresh leaf in summer, momiji in autumn, snow in winter — decided once
+// when the world is built, so every season has the same four draw calls.
 
 const clamp = THREE.MathUtils.clamp;
 const smooth = (a, b, x) => {
@@ -119,6 +124,103 @@ const pinkField = (x, z, y) => smooth(0.4, 0.58, fbm(HN2, x * 0.012 + 7.0, z * 0
 const cedarField = (x, z, y) => smooth(0.52, 0.7, fbm(HN2, x * 0.02 + 40.0, z * 0.02 + 11.0, 3)) * smooth(5, 18, y);
 
 // -----------------------------------------------------------------------------
+// Seasons (lib/season.js). The shaders take their seasonal colours as GLSL text,
+// so each season compiles only what it uses and nothing is decided per frame.
+// The "pink" zone is where the cherries stand, whatever colour they wear.
+// Spring is the original look: its snippets are the original code, verbatim.
+// -----------------------------------------------------------------------------
+
+const WINTER = SEASON === "winter";
+
+const SPRING_LOOK = {
+  head: "", // GLSL helpers a season needs
+  // one crown in the cherry groves / in the ordinary woods / a cedar (hh = the crown's hash)
+  grove: "mix(vec3(0.93, 0.72, 0.81), vec3(1.0, 0.94, 0.96), fract(hh * 11.3))",
+  wood: "mix(vec3(0.42, 0.56, 0.41), vec3(0.64, 0.75, 0.50), fract(hh * 7.7))",
+  cedar: "vec3(0.24, 0.36, 0.31)",
+  crownTop: "", // runs after a crown is shaded
+  // what the crowns fade into with distance: keep these ~ the mean of the crowns,
+  // or a band of colour appears at the distance where the crowns dissolve
+  woodMean: "mix(vec3(0.38, 0.52, 0.38), vec3(0.58, 0.69, 0.46), big)",
+  groveMean: "vec3(0.89, 0.69, 0.78)",
+  woods: "", // runs once the woods are put together
+  meadow: "mix(vec3(0.68, 0.72, 0.54), vec3(0.62, 0.69, 0.50), big)",
+  ridge: "vec3(0.46, 0.57, 0.66)", // the far ridges turn towards this
+  fujiSnow: "0.60", // Fuji's snow line, 0 = foot ... 1 = summit
+  fujiFoot: "vec3(0.52, 0.62, 0.55)",
+  roofs: "", // runs on the buildings
+  bounce: "vec3(0.60, 0.56, 0.55)", // light thrown back up by the ground
+  sun: "vec3(1.0, 0.94, 0.82)",
+  mist: "vec3(1.0, 0.985, 0.965)",
+};
+
+const LOOK = bySeason({
+  spring: SPRING_LOOK,
+  // the cherries in fresh leaf: lighter and yellower than the woods around them
+  summer: {
+    ...SPRING_LOOK,
+    grove: "mix(vec3(0.54, 0.69, 0.35), vec3(0.80, 0.88, 0.57), fract(hh * 11.3))",
+    groveMean: "vec3(0.64, 0.76, 0.44)",
+  },
+  // momiji in the groves; the woods half turned (yellow, russet), half still
+  // green, the cedars dark among them; the meadows gone to straw
+  autumn: {
+    ...SPRING_LOOK,
+    head: /* glsl */ `
+      vec3 momiji(float t) {
+        vec3 c = mix(vec3(0.66, 0.19, 0.13), vec3(0.87, 0.42, 0.18), smoothstep(0.0, 0.55, t));
+        return mix(c, vec3(0.95, 0.73, 0.33), smoothstep(0.5, 1.0, t));
+      }
+      vec3 autumnWood(float t, float kind) {
+        if (kind < 0.4) return mix(vec3(0.38, 0.49, 0.32), vec3(0.55, 0.62, 0.38), t);
+        if (kind < 0.75) return mix(vec3(0.76, 0.60, 0.27), vec3(0.91, 0.79, 0.41), t);
+        return mix(vec3(0.60, 0.33, 0.19), vec3(0.79, 0.50, 0.26), t);
+      }`,
+    grove: "momiji(fract(hh * 11.3))",
+    wood: "autumnWood(fract(hh * 7.7), fract(hh * 3.3))",
+    cedar: "vec3(0.22, 0.34, 0.29)",
+    woodMean: "mix(vec3(0.54, 0.49, 0.29), vec3(0.70, 0.60, 0.34), big)",
+    groveMean: "vec3(0.83, 0.45, 0.21)",
+    meadow: "mix(vec3(0.75, 0.71, 0.50), vec3(0.69, 0.66, 0.46), big)",
+  },
+  // snow: white meadows and slopes, bare grey-brown woods with snow on every
+  // crown and lying between the trees, the cedars dark and only dusted; Fuji
+  // white far down; snow on the roofs; the light bounced back up by the snow
+  winter: {
+    ...SPRING_LOOK,
+    head: /* glsl */ `
+      const vec3 SNOW = vec3(0.97, 0.98, 1.0);
+      vec3 winterWood(float t, float kind) {
+        if (kind < 0.18) return mix(vec3(0.22, 0.30, 0.28), vec3(0.30, 0.38, 0.34), t); // evergreen oak
+        return mix(vec3(0.47, 0.43, 0.43), vec3(0.64, 0.61, 0.62), t);
+      }`,
+    grove: "mix(vec3(0.60, 0.56, 0.56), vec3(0.93, 0.93, 0.95), fract(hh * 11.3))",
+    wood: "winterWood(fract(hh * 7.7), fract(hh * 3.3))",
+    cedar: "vec3(0.20, 0.30, 0.27)",
+    crownTop: "col = mix(col, SNOW, smoothstep(0.5, 0.9, lit) * (0.5 - 0.3 * clamp(ce, 0.0, 1.0)));",
+    woodMean: "mix(vec3(0.53, 0.52, 0.53), vec3(0.65, 0.64, 0.65), big)",
+    groveMean: "vec3(0.80, 0.79, 0.81)",
+    woods: /* glsl */ `{
+        // the snow between the trees: open drifts on the gentle slopes, a fine
+        // stipple among the bare crowns, little under the cedars — so the woods
+        // still read as soft, darker bands on white hills
+        float open = smoothstep(0.4, 0.7, vn3(q * 0.021 + 31.0) + 0.6 * (n.y - 0.85));
+        float stip = smoothstep(0.42, 0.75, vn3(qw * 0.9 + 17.0));
+        float cover = min(0.15 + 0.65 * open + 0.35 * stip * fw, 0.92) * (1.0 - 0.75 * cedarZ);
+        forest = mix(forest, SNOW, cover);
+      }`,
+    meadow: "mix(SNOW, SNOW * 0.96, big)",
+    ridge: "vec3(0.74, 0.79, 0.87)",
+    fujiSnow: "0.27",
+    fujiFoot: "vec3(0.74, 0.78, 0.85)",
+    roofs: "albedo = mix(albedo, SNOW, smoothstep(0.45, 0.75, n.y) * 0.95);",
+    bounce: "vec3(0.73, 0.74, 0.78)",
+    sun: "vec3(1.0, 0.97, 0.91)",
+    mist: "vec3(0.985, 0.99, 1.0)",
+  },
+});
+
+// -----------------------------------------------------------------------------
 // The shaders — aerial perspective + baked lighting (+ procedural detail)
 // -----------------------------------------------------------------------------
 
@@ -185,6 +287,7 @@ const frag = /* glsl */ `
   varying vec3 vN;
   varying float vDepth;
   ${HAZE}
+  ${LOOK.head}
 
   float h31(vec3 p) {
     p = fract(p * 0.1031);
@@ -239,14 +342,15 @@ const frag = /* glsl */ `
       vec3 r = o + jit - f;
       float dd = dot(r, r);
       float pk = smoothstep(1.0 - pz * 1.15 - 0.04, 1.0 - pz * 1.15 + 0.06, fract(hh * 3.7 + big * 0.35));
-      vec3 pinkC = mix(vec3(0.93, 0.72, 0.81), vec3(1.0, 0.94, 0.96), fract(hh * 11.3));
-      vec3 greenC = mix(vec3(0.42, 0.56, 0.41), vec3(0.64, 0.75, 0.50), fract(hh * 7.7));
+      vec3 pinkC = ${LOOK.grove};
+      vec3 greenC = ${LOOK.wood};
       vec3 col = mix(greenC, pinkC, pk);
       float ce = cz * (1.0 - smoothstep(cz * 0.9, cz * 0.9 + 0.1, fract(hh * 5.1)));
-      col = mix(col, vec3(0.24, 0.36, 0.31), clamp(ce, 0.0, 1.0) * 0.9);
+      col = mix(col, ${LOOK.cedar}, clamp(ce, 0.0, 1.0) * 0.9);
       // fragment above the crown centre -> lit, below -> shaded
       float lit = clamp(0.5 - 1.25 * r.y - 0.25 * r.x, 0.0, 1.0);
       col *= 0.76 + 0.36 * lit;
+      ${LOOK.crownTop}
       float w = exp(-dd * 12.0);
       acc += col * w;
       wsum += w;
@@ -275,16 +379,17 @@ const frag = /* glsl */ `
       vec3 qw = q + 2.0 * (vec3(vn3(q * 0.08 + 1.0), vn3(q * 0.08 + 7.0), vn3(q * 0.08 + 13.0)) - 0.5);
       // mean colour of the woods: pink drifts inside green
       float pz = clamp(pinkZ * (0.5 + 1.0 * big), 0.0, 1.0);
-      vec3 baseGreen = mix(vec3(0.38, 0.52, 0.38), vec3(0.58, 0.69, 0.46), big);
-      vec3 base = mix(baseGreen, vec3(0.89, 0.69, 0.78), pz * 0.85) * 0.92;
+      vec3 baseGreen = ${LOOK.woodMean};
+      vec3 base = mix(baseGreen, ${LOOK.groveMean}, pz * 0.85) * 0.92;
       vec3 crowns = canopy(qw * 0.14 + 3.0, pz, cedarZ, big);
       vec3 forest = mix(base, crowns, amp);
       // fine flecks fade away with distance
       forest *= 1.0 + 0.22 * fw * (vn3(qw * 0.85 + 5.0) - 0.5);
-      vec3 meadow = mix(vec3(0.68, 0.72, 0.54), vec3(0.62, 0.69, 0.50), big);
+      ${LOOK.woods}
+      vec3 meadow = ${LOOK.meadow};
       albedo = mix(forest, meadow, 1.0 - smoothstep(0.2, 2.5, vW.y)) * vCol.b;
       // far ridges go blue-grey
-      albedo = mix(albedo, vec3(0.46, 0.57, 0.66), 0.5 * smoothstep(240.0, 330.0, d));
+      albedo = mix(albedo, ${LOOK.ridge}, 0.5 * smoothstep(240.0, 330.0, d));
 
       // sando continuing to the shrine, and the gravel forecourt (only visible when
       // the ground plane is not there)
@@ -308,10 +413,10 @@ const frag = /* glsl */ `
       float hn = clamp(vW.y / uFuji.z, 0.0, 1.0);
       float wig = ang;
       float streak = vn(vec2(wig * 6.0 + 2.0, hn * 3.0)) * 0.6 + vn(vec2(wig * 13.0, hn * 7.0 + 3.0)) * 0.4;
-      float snowLine = 0.60 + (streak - 0.5) * 0.32 - hn * 0.02;
+      float snowLine = ${LOOK.fujiSnow} + (streak - 0.5) * 0.32 - hn * 0.02;
       float snow = smoothstep(snowLine - 0.02, snowLine + 0.05, hn);
       vec3 body = mix(vec3(0.46, 0.55, 0.65), vec3(0.56, 0.62, 0.74), smoothstep(0.1, 0.6, hn));
-      body = mix(vec3(0.52, 0.62, 0.55), body, smoothstep(0.04, 0.26, hn));
+      body = mix(${LOOK.fujiFoot}, body, smoothstep(0.04, 0.26, hn));
       float gully = smoothstep(0.5, 0.9, vn(vec2(wig * 15.0, hn * 4.0 + 9.0)));
       body *= 1.0 - 0.09 * gully;
       // snow gullies run down into the blue
@@ -325,14 +430,17 @@ const frag = /* glsl */ `
     {
       // gentle vertical dirt / weathering on the walls, nothing else
       albedo *= 0.96 + 0.06 * vn(vW.xz * 0.9 + vW.y * 1.7);
+      // (winter: snow on all that faces the sky — roofs, kasagi, plinths, steps;
+      // n is already turned towards the viewer, so eaves seen from below stay dark)
+      ${LOOK.roofs}
     }
     #endif
 
     // baked light: warm sun from front-left + cool sky / warm ground bounce
     float ndl = max(dot(n, uSunDir), 0.0);
     float hemi = n.y * 0.5 + 0.5;
-    vec3 amb = mix(vec3(0.60, 0.56, 0.55), vec3(0.80, 0.82, 0.88), hemi) * uAmb;
-    vec3 lit = amb + vec3(1.0, 0.94, 0.82) * (uSun * ndl);
+    vec3 amb = mix(${LOOK.bounce}, vec3(0.80, 0.82, 0.88), hemi) * uAmb;
+    vec3 lit = amb + ${LOOK.sun} * (uSun * ndl);
     vec3 c = min(albedo * lit, vec3(1.0));
 
     // aerial perspective
@@ -390,7 +498,7 @@ const spriteFrag = /* glsl */ `
     if (vMode > 0.5) {
       // mist: nothing but the colour the distance dissolves into
       c = hazeColor(d, max(vW.y, 20.0));
-      c = mix(c, vec3(1.0, 0.985, 0.965), 0.25);
+      c = mix(c, ${LOOK.mist}, 0.25);
     } else {
       vec3 col = clamp(t.rgb / max(t.a, 0.004) * vTint.rgb, 0.0, 1.0);
       float hz = hazeAmount(d, vDepth, vW.y);
@@ -728,6 +836,28 @@ const ramp3 = (deep, mid, light, t) => (t < 0.5 ? mixC(deep, mid, t * 2) : mixC(
 const BLOSSOM_PAL = { deep: rgb("#bf869f"), mid: rgb("#efb4c7"), light: rgb("#fff1f5") };
 const BARK = rgb("#54463f");
 
+// summer and autumn wear the colours of the near cherries (SakuraTree.jsx)
+const LEAF = { deep: rgb("#658c40"), mid: rgb("#9cc06b"), light: rgb("#d6e6a6") };
+const LEAF2 = { deep: rgb("#56793a"), mid: rgb("#8fb562"), light: rgb("#cbe09c") };
+const MOMIJI = {
+  red: { deep: rgb("#7e2a1e"), mid: rgb("#c2452c"), light: rgb("#ef9a62") },
+  orange: { deep: rgb("#963a24"), mid: rgb("#e5923f"), light: rgb("#f9dc8a") },
+  gold: { deep: rgb("#a0692a"), mid: rgb("#e8b24e"), light: rgb("#fbe7a6") },
+  rust: { deep: rgb("#8a3423"), mid: rgb("#cf6630"), light: rgb("#f2bc62") },
+};
+// winter groves: bare grey-brown twigs with snow caught in them
+const FROST = { deep: rgb("#74696a"), mid: rgb("#b3b2b7"), light: rgb("#f6f7fa") };
+const FROST2 = { deep: rgb("#7f7576"), mid: rgb("#c2c1c6"), light: rgb("#f8f9fb") };
+
+// the atlas per season: palettes of the four single trees and the two grove
+// mounds (no tree palettes = bare winter trees, like the near ones)
+const ART = bySeason({
+  spring: { trees: [BLOSSOM_PAL, BLOSSOM_PAL, BLOSSOM_PAL, BLOSSOM_PAL], groves: [BLOSSOM_PAL, BLOSSOM_PAL] },
+  summer: { trees: [LEAF, LEAF2, LEAF, LEAF2], groves: [LEAF, LEAF2] },
+  autumn: { trees: [MOMIJI.orange, MOMIJI.red, MOMIJI.gold, MOMIJI.rust], groves: [MOMIJI.rust, MOMIJI.gold] },
+  winter: { trees: null, groves: [FROST, FROST2] },
+});
+
 // vase / umbrella shaped crown made of many overlapping puffs (optionally with a
 // short, thick trunk and forked limbs showing through the gaps underneath)
 function drawCrown(ctx, rnd, o = {}) {
@@ -809,8 +939,101 @@ function drawCrown(ctx, rnd, o = {}) {
   ctx.globalCompositeOperation = "source-over";
 }
 
+// Winter: the same cherry without its blossom. A short, thick trunk forks into
+// limbs that climb and spread inside the outline the blossom crown would have,
+// ending in a fuzz of fine twigs; snow lies along the top of every limb that is
+// not too steep and in little tufts among the twigs.
+const TWIG = rgb("#6f5c58");
+const SNOW_LIT = rgb("#f6f8fb");
+
+function drawBareTree(ctx, rnd, o = {}) {
+  const cx = o.cx ?? 128;
+  const cy = o.cy ?? 122;
+  const rx = o.rx ?? 110;
+  const ry = o.ry ?? 68;
+  const baseY = 251;
+  const lean = (rnd() - 0.5) * 14;
+  const fx = cx + lean * 0.3;
+  const forkY = cy + ry * 0.62;
+  // a lobed outline, its own for every tree
+  const phi = rnd() * 6.28;
+  const outside = (x, y) => {
+    const u = (x - cx) / rx;
+    const v = (y - cy) / (y > cy ? ry * 0.75 : ry);
+    const a = Math.atan2(v, u);
+    return Math.hypot(u, v) > 1 + 0.1 * Math.sin(3 * a + phi) + 0.07 * Math.sin(5 * a + phi * 1.7);
+  };
+  const segs = [];
+  const grow = (x, y, ang, len, w, depth) => {
+    let ex = x + Math.cos(ang) * len;
+    let ey = y + Math.sin(ang) * len;
+    for (let k = 0; k < 5 && outside(ex, ey); k++) {
+      len *= 0.7;
+      ex = x + Math.cos(ang) * len;
+      ey = y + Math.sin(ang) * len;
+    }
+    const bend = (rnd() - 0.5) * 0.5 * len;
+    segs.push({ x, y, mx: (x + ex) / 2 - Math.sin(ang) * bend, my: (y + ey) / 2 + Math.cos(ang) * bend, ex, ey, w, ang });
+    if (depth === 0) return;
+    const n = rnd() < 0.35 ? 3 : 2;
+    for (let i = 0; i < n; i++) {
+      const side = n === 2 ? i * 2 - 1 : i - 1;
+      let a = ang + side * (0.3 + rnd() * 0.3) + (rnd() - 0.5) * 0.25;
+      // cherries grow wide rather than tall: every fork leans a little further out
+      a = clamp(a + (a < -Math.PI / 2 ? -0.1 : 0.1), -Math.PI - 0.15, 0.15);
+      grow(ex, ey, a, len * (0.68 + rnd() * 0.14), w * 0.63, depth - 1);
+    }
+  };
+  for (const a of [-2.35, -1.95, -1.2, -0.8]) grow(fx, forkY, a + (rnd() - 0.5) * 0.3, ry * (0.55 + rnd() * 0.15), 5.5, 6);
+
+  // a faint haze of twigs too fine to draw gives the crown its mass from afar
+  for (let i = 0; i < 26; i++) {
+    const a = rnd() * Math.PI * 2;
+    const rr = Math.sqrt(rnd()) * 0.8;
+    const y = Math.sin(a) * rr * ry;
+    puff(ctx, cx + Math.cos(a) * rr * rx, cy + (y > 0 ? y * 0.7 : y), 16 + rnd() * 16, TWIG, 0.08 + rnd() * 0.06, 0.3);
+  }
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = css(BARK, 0.95);
+  ctx.fillStyle = css(BARK, 0.95);
+  ctx.lineWidth = 13;
+  ctx.beginPath();
+  ctx.moveTo(cx + lean, baseY);
+  ctx.quadraticCurveTo(fx, baseY - 52, fx, forkY + 4);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx + lean - 17, baseY + 4);
+  ctx.quadraticCurveTo(cx + lean - 5, baseY - 20, cx + lean - 7, baseY - 40);
+  ctx.lineTo(cx + lean + 7, baseY - 40);
+  ctx.quadraticCurveTo(cx + lean + 5, baseY - 20, cx + lean + 17, baseY + 4);
+  ctx.fill();
+  const stroke = (s, dy) => {
+    ctx.beginPath();
+    ctx.moveTo(s.x, s.y - dy);
+    ctx.quadraticCurveTo(s.mx, s.my - dy, s.ex, s.ey - dy);
+    ctx.stroke();
+  };
+  for (const s of segs) {
+    ctx.strokeStyle = css(mixC(BARK, TWIG, clamp(1 - s.w / 5.5, 0, 1)), s.w < 1 ? 0.7 : 0.95);
+    ctx.lineWidth = Math.max(0.55, s.w);
+    stroke(s, 0);
+  }
+  for (const s of segs) {
+    const flat = 1 - smooth(0.7, 0.97, Math.abs(Math.sin(s.ang)));
+    if (s.w >= 1.1) {
+      if (flat < 0.05) continue;
+      ctx.strokeStyle = css(SNOW_LIT, 0.95 * flat);
+      ctx.lineWidth = Math.max(0.9, s.w * 0.6);
+      stroke(s, s.w * 0.45);
+    } else if (rnd() < 0.3) {
+      puff(ctx, s.ex, s.ey - 0.5, 1.3 + rnd() * 1.4, SNOW_LIT, 0.85, 0.6);
+    }
+  }
+}
+
 // tall dark cedar (sugi); drawn in a 128 x 256 space, squeezed into the square cell
-function drawCedar(ctx, rnd) {
+function drawCedar(ctx, rnd, o = {}) {
   ctx.save();
   ctx.scale(2, 1);
   const cx = 64;
@@ -842,6 +1065,20 @@ function drawCedar(ctx, rnd) {
   }
   ctx.fillStyle = css(rgb("#5b463c"), 1);
   ctx.fillRect(cx - 2.4, 224, 4.8, 28);
+  if (o.snow) {
+    // snow on the upper side of each tier (where the sine in the width above makes
+    // it widen downwards): bright on the sunny side, blue-grey in the shade
+    const lit = rgb("#f3f6fa");
+    const shade = rgb("#c3ccd8");
+    for (let i = 0; i < 170; i++) {
+      const t = 0.03 + Math.pow(rnd(), 0.85) * 0.9;
+      if (Math.cos(t * 23 + 2) < rnd() * 0.8 - 0.2) continue;
+      const y = 10 + t * 220;
+      const w = 3 + 21 * Math.pow(t, 0.75) + Math.sin(t * 23 + 2) * 2.5;
+      const u = (rnd() * 2 - 1) * 0.9;
+      puff(ctx, cx + u * w, y, 1.4 + rnd() * 2.4 * (0.5 + t), u < 0.25 ? lit : shade, 0.92, 0.6);
+    }
+  }
   ctx.restore();
 }
 
@@ -898,14 +1135,15 @@ function makeAtlas() {
   cell.width = CELL;
   cell.height = CELL;
   const c = cell.getContext("2d");
+  const tree = (i, o) => (r) => (ART.trees ? drawCrown(c, r, { ...o, pal: ART.trees[i] }) : drawBareTree(c, r, o));
   const draws = [
-    (r) => drawCrown(c, r, {}),
-    (r) => drawCrown(c, r, { rx: 102, ry: 76, cy: 118, n: 320 }),
-    (r) => drawCrown(c, r, { rx: 116, ry: 60, cy: 128, n: 300 }),
-    (r) => drawCedar(c, r),
-    (r) => drawGrove(c, r),
-    (r) => drawGrove(c, r),
-    (r) => drawCrown(c, r, { rx: 96, ry: 80, cy: 112, n: 320 }),
+    tree(0, {}),
+    tree(1, { rx: 102, ry: 76, cy: 118, n: 320 }),
+    tree(2, { rx: 116, ry: 60, cy: 128, n: 300 }),
+    (r) => drawCedar(c, r, { snow: WINTER }),
+    (r) => drawGrove(c, r, { pal: ART.groves[0] }),
+    (r) => drawGrove(c, r, { pal: ART.groves[1] }),
+    tree(3, { rx: 96, ry: 80, cy: 112, n: 320 }),
     (r) => drawMist(c, r),
   ];
   draws.forEach((draw, i) => {

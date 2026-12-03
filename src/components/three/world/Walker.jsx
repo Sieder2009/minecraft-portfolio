@@ -5,6 +5,7 @@ import { PlayerObject } from "skinview3d";
 import { inferModelType, loadCapeToCanvas, loadSkinToCanvas } from "skinview-utils";
 import { ArmorRig } from "../../../lib/armor.js";
 import { capeTextureUrl } from "../../../lib/capes.js";
+import { CHRISTMAS } from "../../../lib/season.js";
 import { skinUrlFor } from "../../../lib/skin.js";
 import { getWalker, onWalkerChange, walkerLook } from "../../../lib/walker.js";
 import { groundHeightAt } from "./Sando.jsx";
@@ -34,6 +35,14 @@ const WALK_SPEED = 4.3; // m/s, the game's walking speed
 const RETURN_SPEED = 10; // hurrying back from the shrine when the page scrolls up again
 const STRIDE = 1.5; // metres per full leg cycle
 const MAX_CADENCE = Math.PI * 2 * 3.2; // rad/s: on a fast scroll the legs keep a brisk walk's pace
+// on a fast scroll it sprints, like holding the sprint key, and keeps jumping
+// as it goes, like a player sprint-jumping down a path
+const SPRINT_ON = 11; // m/s (smoothed): faster than this and it breaks into a sprint
+const SPRINT_OFF = 7; // m/s: slower than this and it walks again
+const SPRINT_CADENCE = Math.PI * 2 * 4.4; // rad/s: legs while sprinting
+const JUMP_TIME = 0.6; // s in the air, as in the game
+const JUMP_HEIGHT = 1.0; // metres at the top of a jump
+const JUMP_GAP = 0.12; // s on the ground between jumps
 // turning round takes a steady walk that way, not every little scroll up
 const TURN_BACK = 3; // metres going back before it turns to face the camera
 const TURN_AHEAD = 0.5; // metres going on before it faces down the path again
@@ -67,6 +76,52 @@ function loadImage(url) {
 }
 
 // set up like skinview3d's own textures, but in the world's sRGB pipeline
+// At Christmas (see Christmas.jsx) the walker wears a Santa hat. Built in the
+// head's own units (pixels: the head is 8 wide, 0 to 8 up, the face at +z),
+// a pixel texture on each part like the skin's, the tip flopping over to one
+// side (so it reads as a Santa hat from behind too, where the walker is seen).
+function createSantaHat() {
+  const paint = (colors) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 8;
+    const ctx = canvas.getContext("2d");
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        const n = (x * 37 + y * 91 + x * y * 13) % 11;
+        ctx.fillStyle = colors[n < 2 ? 1 : n === 5 ? 2 : 0];
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+    return pixelTexture(canvas);
+  };
+  const red = new THREE.MeshStandardMaterial({ map: paint(["#c42026", "#a3171d", "#d8433b"]), roughness: 0.95 });
+  const fur = new THREE.MeshStandardMaterial({ map: paint(["#f3f0e8", "#d9d4ca", "#ffffff"]), roughness: 1 });
+  const part = (material, [w, h, d], [x, y, z], lean = 0) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    mesh.position.set(x, y, z);
+    mesh.rotation.z = lean;
+    return mesh;
+  };
+  const group = new THREE.Group();
+  group.add(
+    part(fur, [10.2, 2.4, 10.2], [0, 8.1, 0]), // the white brim, round the hair layer
+    part(red, [9, 2.4, 9], [0, 10.3, -0.2]),
+    part(red, [7, 2.2, 7], [0.8, 12.3, -0.4], -0.12),
+    part(red, [5, 2, 5], [2.3, 13.8, -0.5], -0.4),
+    part(red, [3.4, 2, 3.4], [4.3, 14.1, -0.6], -0.95),
+    part(fur, [3, 3, 3], [6.1, 12.7, -0.6]) // the bobble
+  );
+  return {
+    group,
+    dispose() {
+      for (const m of [red, fur]) {
+        m.map.dispose();
+        m.dispose();
+      }
+    },
+  };
+}
+
 function pixelTexture(canvas) {
   const texture = new THREE.CanvasTexture(canvas);
   texture.magFilter = THREE.NearestFilter;
@@ -137,6 +192,8 @@ function createRig() {
   group.add(body, shadow);
 
   const armor = new ArmorRig(player, { colorSpace: THREE.SRGBColorSpace });
+  const hat = CHRISTMAS ? createSantaHat() : null;
+  if (hat) skin.head.add(hat.group); // before the materials are gathered: it fades with the walker
   // every material, with how it is set up when fully there (see setFade)
   const materials = new Map();
   group.traverse((o) => {
@@ -145,7 +202,7 @@ function createRig() {
     }
   });
 
-  return { group, body, player, waist, capeWaist, shadow, armor, materials, fade: 1, skinTexture: null, capeTexture: null };
+  return { group, body, player, waist, capeWaist, shadow, armor, hat, materials, fade: 1, skinTexture: null, capeTexture: null };
 }
 
 // In the hero the big model already stands over the gate: the walker only
@@ -205,6 +262,7 @@ function warmUp(rig, gl, scene, camera) {
 
 function disposeRig(rig) {
   rig.armor.dispose();
+  rig.hat?.dispose();
   rig.skinTexture?.dispose();
   rig.capeTexture?.dispose();
   const { skin, cape, elytra, ears } = rig.player;
@@ -300,7 +358,10 @@ export default function Walker({ camZRef, progressRef, walkerRef }) {
     if (!rig) return;
     let cancelled = false;
     rig.armor.update(outfit).then(() => {
-      if (!cancelled) warmUp(rig, gl, scene, camera);
+      if (cancelled) return;
+      // the Santa hat makes way for a helmet (one that failed to load leaves it on)
+      if (rig.hat) rig.hat.group.visible = !rig.armor.slots.head?.meshes.some((mesh) => mesh.visible);
+      warmUp(rig, gl, scene, camera);
     });
     return () => {
       cancelled = true;
@@ -323,7 +384,24 @@ export default function Walker({ camZRef, progressRef, walkerRef }) {
       // first frame: wherever the page already is (reloaded halfway down) —
       // facing the visitor while still waiting at the gate
       const yaw = follow < START_Z ? Math.PI : 0;
-      m = motion.current = { z: follow, ahead: 0, camZ, drift: 0, phase: 0, amp: 0, yaw, facing: yaw, since: 0, bow: 0, raise: 0 };
+      m = motion.current = {
+        z: follow,
+        ahead: 0,
+        camZ,
+        drift: 0,
+        phase: 0,
+        amp: 0,
+        yaw,
+        facing: yaw,
+        since: 0,
+        bow: 0,
+        raise: 0,
+        v: 0, // smoothed speed
+        sprinting: false,
+        sprint: 0, // 0 walking … 1 sprinting, eased
+        jump: -1, // seconds into the current jump, -1 on the ground
+        ground: 0, // seconds on the ground since the last jump
+      };
     }
 
     // how far it has walked ahead of its place on its own: on to the shrine at
@@ -344,22 +422,48 @@ export default function Walker({ camZRef, progressRef, walkerRef }) {
     if (m.drift > TURN_BACK) m.facing = 0;
     else if (m.drift < -TURN_AHEAD) m.facing = Math.PI;
     m.yaw = damp(m.yaw, m.facing, 6, dt);
+    const arrived = atEnd && m.z <= SHRINE_Z + 0.01;
+
+    // --- sprinting on a fast scroll (scroll speed jitters frame to frame, so
+    // it goes by the smoothed speed, with a gap between on and off)
+    m.v = damp(m.v, speed, 4, dt);
+    if (m.v > SPRINT_ON && !arrived) m.sprinting = true;
+    else if (m.v < SPRINT_OFF || arrived) m.sprinting = false;
+    m.sprint = damp(m.sprint, m.sprinting ? 1 : 0, 6, dt);
+
+    // ... and jumping while it sprints: it always finishes a jump it started
+    if (m.jump >= 0) {
+      m.jump += dt;
+      if (m.jump >= JUMP_TIME) {
+        m.jump = -1;
+        m.ground = 0;
+      }
+    } else {
+      m.ground += dt;
+      if (m.sprinting && m.sprint > 0.6 && m.ground >= JUMP_GAP) m.jump = 0;
+    }
+    const u = m.jump >= 0 ? m.jump / JUMP_TIME : 0;
+    const lift = 4 * JUMP_HEIGHT * u * (1 - u);
+
     // a fast scroll covers metres per frame: past a brisk walk the legs keep
-    // that pace instead of strobing
-    m.phase += Math.min((Math.abs(dz) / STRIDE) * Math.PI * 2, MAX_CADENCE * dt);
+    // that pace instead of strobing (a sprint's pace when sprinting)
+    const cadence = THREE.MathUtils.lerp(MAX_CADENCE, SPRINT_CADENCE, m.sprint);
+    m.phase += Math.min((Math.abs(dz) / STRIDE) * Math.PI * 2, cadence * dt);
     m.amp = damp(m.amp, Math.min(1, speed / 2.2), 9, dt);
 
-    const arrived = atEnd && m.z <= SHRINE_Z + 0.01;
     m.since = arrived ? m.since + dt : 0;
     const pose = arrived ? ritualPose(m.since) : AT_REST;
     m.bow = damp(m.bow, pose.bow, 14, dt);
     m.raise = damp(m.raise, pose.raise, 14, dt);
 
     const ground = groundHeightAt(X, m.z);
-    rig.body.position.set(X, ground + HALF_HEIGHT, m.z);
+    rig.body.position.set(X, ground + HALF_HEIGHT + lift, m.z);
     rig.body.rotation.y = m.yaw;
     rig.shadow.position.set(X + SHADOW_OFFSET.x, ground + 0.01, m.z + SHADOW_OFFSET.y);
     rig.shadow.rotation.y = m.yaw;
+    // smaller and fainter while it is up in the air
+    const up = lift / JUMP_HEIGHT;
+    rig.shadow.scale.set(0.95 * (1 - 0.3 * up), 1, 0.75 * (1 - 0.3 * up));
     // for the dragon flying alongside (see Dragon.jsx)
     if (walkerRef) walkerRef.current = { x: X, z: m.z, yaw: m.yaw, speed, fade: rig.fade };
 
@@ -367,24 +471,26 @@ export default function Walker({ camZRef, progressRef, walkerRef }) {
     const skin = rig.player.skin;
     const t = state.clock.elapsedTime;
     const swing = Math.sin(m.phase) * m.amp;
-    skin.leftLeg.rotation.x = 0.62 * swing;
-    skin.rightLeg.rotation.x = -0.62 * swing;
+    const legSwing = THREE.MathUtils.lerp(0.62, 0.95, m.sprint);
+    skin.leftLeg.rotation.x = legSwing * swing;
+    skin.rightLeg.rotation.x = -legSwing * swing;
 
     const rest = (Math.PI * 0.02 + Math.cos(t * 2) * 0.03) * (1 - m.raise);
     const inward = m.raise * (0.22 + 0.18 * pose.clap); // hands meet on a clap
-    skin.leftArm.rotation.x = THREE.MathUtils.lerp(-0.55 * swing, -1.3, m.raise);
-    skin.rightArm.rotation.x = THREE.MathUtils.lerp(0.55 * swing, -1.3, m.raise);
+    const armSwing = THREE.MathUtils.lerp(0.55, 1.0, m.sprint);
+    skin.leftArm.rotation.x = THREE.MathUtils.lerp(-armSwing * swing, -1.3, m.raise);
+    skin.rightArm.rotation.x = THREE.MathUtils.lerp(armSwing * swing, -1.3, m.raise);
     skin.leftArm.rotation.z = rest - inward;
     skin.rightArm.rotation.z = -rest + inward;
 
     skin.head.rotation.y = Math.sin(m.phase / 4) * 0.15 * m.amp;
     skin.head.rotation.x = 0.12 * m.raise; // eyes on the hands while clapping
 
-    const lean = BOW * m.bow + 0.05 * m.amp;
+    const lean = BOW * m.bow + 0.05 * m.amp + 0.22 * m.sprint; // leans into a sprint
     rig.waist.rotation.x = lean;
     rig.capeWaist.rotation.x = lean;
     // the cape lifts as the walker gets going
-    rig.player.cape.rotation.x = Math.PI * 0.06 + 0.3 * m.amp + Math.sin(t * 1.7) * 0.02;
+    rig.player.cape.rotation.x = Math.PI * 0.06 + 0.3 * m.amp + 0.35 * m.sprint + Math.sin(t * 1.7) * 0.02;
   });
 
   return rig ? <primitive object={rig.group} /> : null;

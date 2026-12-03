@@ -1,0 +1,804 @@
+/* ==========================================================================
+   Tränke — shopping list, potion picker and the brewing stand.
+   Pixel art (item icons, the GUI texture, the XP bar) is scaled with hard
+   edges; slots copy the game's inventory slot: a grey well with a dark
+   top-left and a white bottom-right bevel (1 game pixel = 2 CSS px).
+   ========================================================================== */
+.brew {
+  --brew-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --brew-slot: #8b8b8b;
+  --brew-slot-dark: #373737;
+  --brew-slot-light: #ffffff;
+}
+
+.brew img {
+  image-rendering: pixelated;
+}
+
+.brew-intro {
+  max-width: 62ch;
+  margin: 0 0 var(--space-4);
+  font-size: 1.05rem;
+  line-height: 1.6;
+  color: var(--c-ink-soft);
+}
+
+.brew-part + .brew-part {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: var(--line-soft);
+}
+
+.brew-part__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.2rem, 2.6vw, 1.6rem);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--c-ink);
+}
+
+.brew-part__lead {
+  max-width: 62ch;
+  margin: 0.5rem 0 var(--space-3);
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--c-ink-soft);
+}
+
+.brew-label {
+  margin: 0 0 0.6rem;
+  font-family: var(--font-body);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--c-ink-soft);
+}
+
+/* ---- inventory slot ---------------------------------------------------- */
+.brew-slot {
+  --s: 36px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--s);
+  height: var(--s);
+  background: var(--brew-slot);
+  box-shadow: inset 2px 2px 0 var(--brew-slot-dark), inset -2px -2px 0 var(--brew-slot-light);
+}
+
+.brew-slot img {
+  display: block;
+  width: calc(var(--s) * 16 / 18);
+  height: calc(var(--s) * 16 / 18);
+  max-width: none;
+}
+
+.brew-slot--big {
+  --s: 72px;
+  box-shadow: inset 4px 4px 0 var(--brew-slot-dark), inset -4px -4px 0 var(--brew-slot-light);
+}
+
+.brew-slot--small {
+  --s: 27px;
+}
+
+/* ---- shopping list ----------------------------------------------------- */
+.brew-list__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+/* the XP bar: ticked items fill it, their count sits on top like the level */
+.brew-xp {
+  display: grid;
+  justify-items: center;
+  gap: 0.3rem;
+  width: min(100%, 364px);
+}
+
+.brew-xp__level {
+  font-family: var(--brew-mono);
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1;
+  color: #80ff20;
+  text-shadow: 2px 0 0 #000, -2px 0 0 #000, 0 2px 0 #000, 0 -2px 0 #000;
+}
+
+.brew-xp__bar {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 182 / 5;
+}
+
+.brew-xp__bar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.brew-xp__fill {
+  transition: clip-path 300ms ease;
+}
+
+.brew-xp__text {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.2rem 0.9rem;
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--c-ink-soft);
+}
+
+.brew-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  color: var(--c-red);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.brew-link:hover {
+  color: var(--c-red-dark);
+}
+
+.brew-list__group + .brew-list__group {
+  margin-top: var(--space-3);
+}
+
+.brew-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 0.35rem 1rem;
+}
+
+.brew-check {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  height: 100%;
+  padding: 0.5rem 0.55rem;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.brew-check:hover {
+  background: rgba(24, 20, 15, 0.05);
+}
+
+/* the real checkbox stays in the tab order; the box beside it shows its state */
+.brew-check input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.brew-check:has(input:focus-visible) {
+  outline: 2px solid var(--c-red);
+  outline-offset: 2px;
+}
+
+.brew-check__text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 0.15rem;
+}
+
+.brew-check__name {
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.brew-check__source {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--c-ink-soft);
+}
+
+.brew-check__box {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-top: 0.1rem;
+  border: 2px solid var(--c-ink);
+  background: var(--c-panel) no-repeat center / 16px 12px;
+}
+
+.brew-check.is-owned .brew-check__box {
+  background-color: var(--c-ink);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 6' shape-rendering='crispEdges'%3E%3Cpath fill='%23faf7ee' d='M7 0h1v1H7zM6 1h2v1H6zM1 2h1v1H1zM5 2h2v1H5zM0 3h3v1H0zM4 3h2v1H4zM1 4h4v1H1zM2 5h2v1H2z'/%3E%3C/svg%3E");
+}
+
+.brew-check.is-owned .brew-check__name {
+  text-decoration: line-through;
+  text-decoration-color: var(--c-red);
+  text-decoration-thickness: 2px;
+}
+
+/* ---- potion picker ----------------------------------------------------- */
+.brew-lab {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.brew-picker {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+}
+
+.brew-picker__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 0.2rem 0.5rem;
+}
+
+.brew-pick {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.2rem 0.5rem 0.2rem 0.2rem;
+  border: 1px solid transparent;
+  background: transparent;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--c-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.brew-pick:hover {
+  background: rgba(24, 20, 15, 0.06);
+}
+
+.brew-pick[aria-pressed="true"],
+.brew-row[aria-pressed="true"],
+.brew-up[aria-pressed="true"] {
+  border-color: var(--c-ink);
+  background: var(--c-panel);
+  box-shadow: inset 3px 0 0 var(--c-red);
+}
+
+/* the game lightens a slot under the cursor */
+.brew-pick:hover .brew-slot,
+.brew-pick[aria-pressed="true"] .brew-slot {
+  background: #c5c5c5;
+}
+
+.brew-pick__label {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.2;
+  hyphens: auto;
+}
+
+.brew-pick__keys {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.brew-pick__keys img {
+  width: 16px;
+  height: 16px;
+}
+
+/* every entry this potion needs is ticked off */
+.brew-pick__ready {
+  position: absolute;
+  top: calc(0.2rem + 2px);
+  left: calc(0.2rem + 36px - 14px);
+  width: 12px;
+  height: 10px;
+  background: var(--c-grass) no-repeat center / 8px 6px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 6' shape-rendering='crispEdges'%3E%3Cpath fill='%2318140f' d='M7 0h1v1H7zM6 1h2v1H6zM1 2h1v1H1zM5 2h2v1H5zM0 3h3v1H0zM4 3h2v1H4zM1 4h4v1H1zM2 5h2v1H2z'/%3E%3C/svg%3E");
+  box-shadow: 0 0 0 1px var(--c-ink);
+}
+
+/* ---- detail: tooltip, brewing stand, steps ----------------------------- */
+.brew-detail {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.brew-detail .brew-label {
+  margin-bottom: -0.6rem;
+}
+
+.brew-hover {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.9rem;
+}
+
+/* the in-game item tooltip: near-black, purple frame, notched corners */
+.brew-tip {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 0.65rem 0.9rem 0.7rem;
+  background: #100010;
+  font-family: var(--brew-mono);
+  font-size: 0.84rem;
+  line-height: 1.5;
+  clip-path: polygon(
+    0 2px, 2px 2px, 2px 0, calc(100% - 2px) 0, calc(100% - 2px) 2px, 100% 2px,
+    100% calc(100% - 2px), calc(100% - 2px) calc(100% - 2px), calc(100% - 2px) 100%,
+    2px 100%, 2px calc(100% - 2px), 0 calc(100% - 2px)
+  );
+}
+
+.brew-tip::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border: 2px solid;
+  border-image: linear-gradient(rgba(80, 0, 255, 0.55), rgba(40, 0, 127, 0.55)) 1;
+  pointer-events: none;
+}
+
+.brew-tip p {
+  margin: 0;
+}
+
+.brew-tip__name {
+  color: #ffffff;
+  text-shadow: 2px 2px 0 #3f3f3f;
+}
+
+/* blue for good effects, red for bad ones, as in game (blue a touch lighter
+   so it stays readable) */
+.brew-tip__good {
+  color: #7373ff;
+  text-shadow: 2px 2px 0 #15153f;
+}
+
+.brew-tip__bad {
+  color: #ff5555;
+  text-shadow: 2px 2px 0 #3f1515;
+}
+
+.brew-tip .brew-tip__info {
+  margin-top: 0.35rem;
+  color: #aaaaaa;
+  text-shadow: 2px 2px 0 #2a2a2a;
+}
+
+.brew-bench {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+/* 176×84 game pixels; everything on it is placed in % of that, so the
+   overlays stay on their slots at any scale */
+.brew-gui {
+  position: relative;
+  flex: none;
+  width: min(100%, 352px);
+  aspect-ratio: 176 / 84;
+  container-type: inline-size;
+  user-select: none;
+}
+
+.brew-gui img {
+  max-width: none;
+}
+
+.brew-gui__bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.brew-gui__title {
+  position: absolute;
+  top: 7%;
+  left: 0;
+  right: 0;
+  font-family: var(--brew-mono);
+  font-size: calc(100cqw * 7 / 176);
+  line-height: 1;
+  text-align: center;
+  color: #404040;
+}
+
+.brew-gui__item {
+  position: absolute;
+  width: 9.0909%;
+  height: 19.0476%;
+}
+
+.brew-gui__item--fuel {
+  left: 9.6591%;
+  top: 20.2381%;
+}
+
+.brew-gui__item--ingredient {
+  left: 44.8864%;
+  top: 20.2381%;
+}
+
+.brew-gui__item--b0 {
+  left: 31.8182%;
+  top: 60.7143%;
+}
+
+.brew-gui__item--b1 {
+  left: 44.8864%;
+  top: 69.0476%;
+}
+
+.brew-gui__item--b2 {
+  left: 57.9545%;
+  top: 60.7143%;
+}
+
+.brew-gui__fuel {
+  position: absolute;
+  left: 34.0909%;
+  top: 52.381%;
+  height: 4.7619%;
+  overflow: hidden;
+}
+
+.brew-gui__fuel img {
+  display: block;
+  width: auto;
+  height: 100%;
+}
+
+/* progress arrow (9×28) grows downwards, the bubbles (12×29) upwards */
+.brew-gui__arrow {
+  position: absolute;
+  left: 55.1136%;
+  top: 19.0476%;
+  width: 5.1136%;
+  height: 0;
+  overflow: hidden;
+}
+
+.brew-gui__arrow img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.brew-gui__bubbles {
+  position: absolute;
+  left: 35.7955%;
+  bottom: 48.8095%;
+  width: 6.8182%;
+  height: 0;
+  overflow: hidden;
+}
+
+.brew-gui__bubbles img {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: auto;
+}
+
+.brew-gui.is-brewing .brew-gui__arrow {
+  animation: brew-arrow var(--brew-ms) linear forwards;
+}
+
+.brew-gui.is-brewing .brew-gui__bubbles {
+  animation: brew-bubbles 700ms steps(7, jump-none) infinite;
+}
+
+.brew-gui.is-done .brew-gui__item--bottle {
+  animation: brew-pop 260ms ease-out;
+}
+
+@keyframes brew-arrow {
+  from { height: 0; }
+  to { height: 33.3333%; }
+}
+
+@keyframes brew-bubbles {
+  from { height: 0; }
+  to { height: 34.5238%; }
+}
+
+@keyframes brew-pop {
+  from { transform: scale(0.6); }
+  to { transform: scale(1); }
+}
+
+.brew-controls {
+  flex: 1 1 200px;
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
+
+.brew-controls__step {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--c-red);
+}
+
+.brew-controls__status {
+  margin: 0;
+  min-height: 2.9em;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+/* a stone button from the game's menus */
+.brew-mcbtn {
+  min-width: 11rem;
+  padding: 0.6em 1.2em 0.75em;
+  border: 2px solid #000;
+  background: #6f6f6f;
+  box-shadow: inset 2px 2px 0 #a8a8a8, inset -2px -4px 0 #4c4c4c;
+  font-family: var(--brew-mono);
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #ffffff;
+  text-shadow: 2px 2px 0 #3f3f3f;
+  cursor: pointer;
+}
+
+.brew-mcbtn:hover:not(:disabled) {
+  border-color: #ffffff;
+  outline: 2px solid #000;
+}
+
+.brew-mcbtn:disabled {
+  background: #2c2c2c;
+  box-shadow: none;
+  color: #a0a0a0;
+  text-shadow: none;
+  cursor: default;
+}
+
+.brew-steps,
+.brew-ups {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.3rem;
+}
+
+.brew-row,
+.brew-up {
+  width: 100%;
+  height: 100%;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid transparent;
+  background: transparent;
+  font: inherit;
+  color: var(--c-ink);
+  text-align: left;
+}
+
+button.brew-row,
+button.brew-up {
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+button.brew-row:hover,
+button.brew-up:hover {
+  background: rgba(24, 20, 15, 0.05);
+}
+
+.brew-row {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.4rem 0.8rem;
+  font-size: 0.9rem;
+}
+
+.brew-row__num {
+  width: 1.4em;
+  font-family: var(--font-display);
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.brew-row__icons {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.brew-row__op {
+  font-family: var(--brew-mono);
+  font-weight: 700;
+  color: var(--c-ink-soft);
+}
+
+.brew-row__text {
+  line-height: 1.4;
+}
+
+.brew-ups {
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  gap: 0.3rem 0.75rem;
+}
+
+.brew-up {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.brew-up__text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 0.1rem;
+}
+
+.brew-up__label {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.brew-up__with {
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--c-ink-soft);
+}
+
+.brew-up__lines {
+  display: grid;
+  font-family: var(--brew-mono);
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--c-ink-soft);
+}
+
+.brew-up.is-off {
+  opacity: 0.55;
+}
+
+.brew-hint {
+  margin: 0;
+  padding-left: 0.9rem;
+  border-left: 3px solid var(--c-red);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.brew-needs .brew-label {
+  margin-bottom: 0.6rem;
+}
+
+.brew-needs__count {
+  margin-left: 0.4em;
+  font-weight: 400;
+  letter-spacing: 0.5px;
+  text-transform: none;
+}
+
+.brew-needs__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1.1rem;
+}
+
+.brew-needs__list li {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.85rem;
+}
+
+.brew-needs__list li.is-owned {
+  text-decoration: line-through;
+  text-decoration-color: var(--c-red);
+  text-decoration-thickness: 2px;
+}
+
+.brew-note {
+  max-width: 75ch;
+  margin: var(--space-4) 0 0;
+  font-size: 0.78rem;
+  line-height: 1.55;
+  color: var(--c-ink-soft);
+}
+
+@media (min-width: 1000px) {
+  .brew-lab {
+    grid-template-columns: 228px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .brew-picker__list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .brew-list {
+    gap: 0;
+  }
+
+  .brew-check {
+    padding: 0.45rem 0.25rem;
+  }
+
+  .brew-picker__list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .brew-pick {
+    gap: 0.45rem;
+    font-size: 0.82rem;
+  }
+
+  .brew-pick__keys {
+    display: none;
+  }
+
+  .brew-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .brew-row__text {
+    grid-column: 2;
+  }
+
+  .brew-ups {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brew-gui *,
+  .brew-xp__fill {
+    animation: none !important;
+    transition: none !important;
+  }
+}

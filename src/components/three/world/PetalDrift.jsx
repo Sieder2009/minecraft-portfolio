@@ -14,11 +14,37 @@
 //
 // Props (all optional): count = 400, bokeh = 12, wind = 1 (breeze strength),
 // timeOffset = 0 (seconds added to the clock — handy for lab screenshots).
+//
+// What drifts follows the season (see lib/season.js): blossom in spring, red
+// and gold leaves in autumn, snow in winter (round flakes that face the eye,
+// fall a little faster and do not tumble), nothing in summer.
 import { useEffect, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { mulberry32, range, makeNoise2D } from "./rng.js";
 import { WORLD } from "./WorldEnvironment.jsx";
+import { bySeason } from "../../../lib/season.js";
+
+const DRIFT = bySeason({
+  spring: {
+    kind: "petals",
+    sharp: { pale: [253, 240, 243], rose: [238, 163, 188] },
+    bokeh: { pale: [252, 214, 228], rose: [243, 168, 196] },
+    tint: ["#fbd6e1", "#f3b9cc"], // sharp, bokeh
+    deep: "#e58aa8",
+    count: 1,
+  },
+  summer: null,
+  autumn: {
+    kind: "leaves",
+    sharp: { pale: [242, 196, 106], rose: [196, 84, 44] },
+    bokeh: { pale: [236, 176, 96], rose: [205, 102, 52] },
+    tint: ["#eeb468", "#e29a55"],
+    deep: "#a8432a",
+    count: 0.6,
+  },
+  winter: { kind: "snow", tint: ["#f4f7fc", "#eef2f8"], deep: "#ffffff", count: 3 },
+});
 
 // ---------------------------------------------------------------------------
 // Petal textures (built in code — RGBA data textures, no image files)
@@ -52,9 +78,7 @@ const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a
 // base, a pink rim, a pink notched tip and faint veins. Colour is written
 // everywhere (also outside the outline) so mip-mapping never drags dark
 // fringes in.
-function buildSharpPetalPixels(size, noise) {
-  const pale = [253, 240, 243];
-  const rose = [238, 163, 188];
+function buildSharpPetalPixels(size, noise, { pale, rose }) {
   const out = new Uint8Array(size * size * 4);
   const ss = 3;
   const veinT = [-0.6, -0.32, 0, 0.32, 0.6];
@@ -94,7 +118,7 @@ function buildSharpPetalPixels(size, noise) {
 }
 
 // RGBA pixels of a soft, out-of-focus petal (heavily blurred silhouette).
-function buildBokehPetalPixels(size) {
+function buildBokehPetalPixels(size, { pale, rose }) {
   const a = new Float32Array(size * size);
   const ss = 3;
   const pad = 0.16; // shrink the outline so the blur never touches the border
@@ -131,8 +155,6 @@ function buildBokehPetalPixels(size) {
   }
   let max = 0;
   for (let i = 0; i < a.length; i++) max = Math.max(max, a[i]);
-  const pale = [252, 214, 228];
-  const rose = [243, 168, 196];
   const out = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -142,6 +164,22 @@ function buildBokehPetalPixels(size) {
       out[o + 1] = c[1];
       out[o + 2] = c[2];
       out[o + 3] = Math.round(Math.min(1, a[y * size + x] / max) * 255);
+    }
+  }
+  return out;
+}
+
+// RGBA pixels of a snowflake: a white disc with a soft rim (softness 0 … 1 of
+// the radius), brightest in the middle. Seen at a few pixels, flakes are dots.
+function buildFlakePixels(size, softness) {
+  const out = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const r = Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2) / (size / 2);
+      const a = (1 - smooth(1 - softness, 1, r)) * (0.85 + 0.15 * (1 - smooth(0, 0.6, r)));
+      const o = (y * size + x) * 4;
+      out[o] = out[o + 1] = out[o + 2] = 255;
+      out[o + 3] = Math.round(Math.max(0, a) * 255);
     }
   }
   return out;
@@ -249,7 +287,13 @@ const vertexShader = /* glsl */ `
     // --- orientation: heading spin, rocking and (for some) full tumbling -------
     float yaw = aB.y + aB.x * t;
     float rockB = aB.w * sin(aC.z * t + aC.w);
-    #ifdef BOKEH
+    #ifdef SNOW
+      // snowflakes are round: they face the eye and just turn a little
+      mat3 M = mat3(
+        vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]),
+        vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]),
+        vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])) * rotZ(yaw * 0.3);
+    #elif defined(BOKEH)
       // out-of-focus petals face the lens and just wobble, like blurred discs
       mat3 toView = mat3(
         vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]),
@@ -267,8 +311,13 @@ const vertexShader = /* glsl */ `
     float px = position.x * 2.0;
     float py = position.y;
     float cup = aD.w;
-    vec3 lp = vec3(position.x * 0.76, py - 0.5, cup * 0.12 * px * px + cup * 0.15 * py * py);
-    vec3 nl = normalize(vec3(-cup * 0.24 * px / 0.38, -cup * 0.30 * py, 1.0));
+    #ifdef SNOW
+      vec3 lp = vec3(position.x, py - 0.5, 0.0); // a flat, square card for the round flake
+      vec3 nl = vec3(0.0, 0.0, 1.0);
+    #else
+      vec3 lp = vec3(position.x * 0.76, py - 0.5, cup * 0.12 * px * px + cup * 0.15 * py * py);
+      vec3 nl = normalize(vec3(-cup * 0.24 * px / 0.38, -cup * 0.30 * py, 1.0));
+    #endif
 
     vec3 wp = center + M * (lp * size);
     vN = M * nl;
@@ -308,7 +357,9 @@ const fragmentShader = /* glsl */ `
     #endif
     if (a < 0.01) discard;
 
-    #ifdef BOKEH
+    #ifdef SNOW
+      vec3 col = tex.rgb * uTint * mix(0.92, 1.0, vMix);
+    #elif defined(BOKEH)
       vec3 col = tex.rgb * mix(vec3(1.0), uTint, vMix * 0.6);
     #else
       vec3 V = normalize(vToCam);
@@ -445,12 +496,17 @@ function buildPetals(count, bokehCount) {
   const base = new THREE.PlaneGeometry(1, 1, 4, 5);
   base.translate(0, 0.5, 0);
 
-  const sharpTex = makePetalTexture(buildSharpPetalPixels(256, makeNoise2D(11)), 256);
-  const bokehTex = makePetalTexture(buildBokehPetalPixels(128), 128);
+  const snow = DRIFT.kind === "snow";
+  const sharpTex = snow
+    ? makePetalTexture(buildFlakePixels(64, 0.55), 64)
+    : makePetalTexture(buildSharpPetalPixels(256, makeNoise2D(11), DRIFT.sharp), 256);
+  const bokehTex = snow
+    ? makePetalTexture(buildFlakePixels(64, 0.95), 64)
+    : makePetalTexture(buildBokehPetalPixels(128, DRIFT.bokeh), 128);
 
   const makeMaterial = (isBokeh, map) =>
     new THREE.ShaderMaterial({
-      defines: isBokeh ? { BOKEH: "" } : {},
+      defines: { ...(isBokeh ? { BOKEH: "" } : {}), ...(snow ? { SNOW: "" } : {}) },
       uniforms: {
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
         uTime: shared.uTime,
@@ -462,8 +518,8 @@ function buildPetals(count, bokehCount) {
         uMinPx: { value: isBokeh ? 0 : 2.6 }, // sharp petals never shrink below ~2.6 css px
         uLock: { value: isBokeh ? 0.7 : 0 }, // bokeh petals mostly travel with the lens
         uOpacity: { value: isBokeh ? 0.5 : 0.95 },
-        uTint: { value: new THREE.Color(isBokeh ? "#f3b9cc" : "#fbd6e1") },
-        uDeep: { value: new THREE.Color("#e58aa8") },
+        uTint: { value: new THREE.Color(DRIFT.tint[isBokeh ? 1 : 0]) },
+        uDeep: { value: new THREE.Color(DRIFT.deep) },
       },
       vertexShader,
       fragmentShader,
@@ -476,8 +532,20 @@ function buildPetals(count, bokehCount) {
   const sharpMat = makeMaterial(false, sharpTex);
   const bokehMat = makeMaterial(true, bokehTex);
 
-  const sharpGeo = buildGeometry(base, fillSharp(count), count);
-  const bokehGeo = buildGeometry(base, fillBokeh(bokehCount), bokehCount);
+  const sharpAttrs = fillSharp(count);
+  const bokehAttrs = fillBokeh(bokehCount);
+  if (snow) {
+    // flakes: smaller than petals and falling about twice as fast, straight down through the air
+    for (const [attrs, n] of [[sharpAttrs, count], [bokehAttrs, bokehCount]]) {
+      for (let i = 0; i < n; i++) {
+        attrs.A[i * 4 + 3] *= 0.5;
+        attrs.D[i * 4] *= 1.9;
+        attrs.E[i * 4 + 1] = 0;
+      }
+    }
+  }
+  const sharpGeo = buildGeometry(base, sharpAttrs, count);
+  const bokehGeo = buildGeometry(base, bokehAttrs, bokehCount);
 
   const sharp = new THREE.Mesh(sharpGeo, sharpMat);
   const bokeh = new THREE.Mesh(bokehGeo, bokehMat);
@@ -504,15 +572,23 @@ function buildPetals(count, bokehCount) {
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
-export default function PetalDrift({ count = 400, bokeh = 12, wind = 1, timeOffset = 0 }) {
-  const built = useMemo(() => buildPetals(count, bokeh), [count, bokeh]);
+export default function PetalDrift(props) {
+  // summer: nothing in the air
+  return DRIFT ? <Drift {...props} /> : null;
+}
+
+function Drift({ count = 400, bokeh = 12, wind = 1, timeOffset = 0 }) {
+  const n = Math.round(count * DRIFT.count);
+  const nb = Math.round(bokeh * Math.min(DRIFT.count, 1.5));
+  const built = useMemo(() => buildPetals(n, nb), [n, nb]);
 
   useEffect(() => () => built.dispose(), [built]);
 
-  // breeze strength (the bokeh set only feels a fraction of it)
+  // breeze strength (the bokeh set only feels a fraction of it); snow drifts in a calmer air
   useEffect(() => {
-    built.shared.uWind.value.set(0.6 * wind, 0, -0.55 * wind);
-    built.bokehMat.uniforms.uWind.value.set(0.14 * wind, 0, -0.1 * wind);
+    const w = DRIFT.kind === "snow" ? wind * 0.5 : wind;
+    built.shared.uWind.value.set(0.6 * w, 0, -0.55 * w);
+    built.bokehMat.uniforms.uWind.value.set(0.14 * w, 0, -0.1 * w);
   }, [built, wind]);
 
   const timeScale = useMemo(() => {

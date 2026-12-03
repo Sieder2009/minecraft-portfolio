@@ -9,6 +9,8 @@ import Horizon from "./world/Horizon.jsx";
 import PetalDrift from "./world/PetalDrift.jsx";
 import Walker from "./world/Walker.jsx";
 import Dragon from "./world/Dragon.jsx";
+import Christmas from "./world/Christmas.jsx";
+import EnchantingTable, { ENCHANT, enchantingZ, inEnchantClearing } from "./world/EnchantingTable.jsx";
 import { mulberry32, range } from "./world/rng.js";
 import { onWorldPausedChange } from "../../lib/world.js";
 
@@ -94,7 +96,7 @@ function measureCrowns(groups) {
   return crowns;
 }
 
-function Forest({ lite, camZRef, crownsRef }) {
+function Forest({ lite, camZRef, crownsRef, enchantRef }) {
   const trees = useMemo(() => plantTrees(lite), [lite]);
   const groups = useRef([]);
   const ahead = lite ? 90 : 100;
@@ -106,11 +108,13 @@ function Forest({ lite, camZRef, crownsRef }) {
   useFrame(() => {
     if (crownsRef && !crownsRef.current) crownsRef.current = measureCrowns(groups.current.slice(0, trees.length));
     const camZ = camZRef.current;
+    const spotZ = enchantRef?.current.z;
     for (let i = 0; i < trees.length; i++) {
       const g = groups.current[i];
       if (!g) continue;
       const dz = camZ - trees[i].position[2];
-      const show = dz > -9 && dz < ahead;
+      // ... and none in the clearing round the enchanting table
+      const show = dz > -9 && dz < ahead && !inEnchantClearing(spotZ, trees[i].position[0], trees[i].position[2]);
       if (g.visible !== show) g.visible = show;
     }
   });
@@ -176,9 +180,56 @@ function measureHeroTop() {
   return y + 18;
 }
 
+// The enchanting table (world/EnchantingTable.jsx) goes with the Verzauberungen
+// section. While a section is on screen its content sheet covers the middle of
+// the screen and the world only shows in the margins beside it, so the table
+// stands where the camera sees it in the right-hand margin: as the middle of
+// the section passes the middle of the screen, the table stands in the middle
+// of that margin. Without a margin worth the name (narrow screens) it is seen
+// through the window onto the world just before the section instead. Measured
+// from the layout (offsets, not boxes: the section's reveal transform would
+// skew those), so it follows the content above and the window size.
+const ENCHANT_MIN_MARGIN = 110; // px
+
+function pageTop(el) {
+  let y = 0;
+  for (; el; el = el.offsetParent) y += el.offsetTop;
+  return y;
+}
+
+function measureEnchant() {
+  const section = document.getElementById("verzauberungen");
+  if (!section) return null;
+  const sheet = section.querySelector(".section__inner") || section;
+  let right = sheet.offsetWidth;
+  for (let el = sheet; el; el = el.offsetParent) right += el.offsetLeft;
+  const before = section.previousElementSibling;
+  const top = pageTop(section);
+  return {
+    mid: top + section.offsetHeight / 2,
+    before: before?.classList.contains("scene-window") ? pageTop(before) + before.offsetHeight / 2 : top,
+    right,
+  };
+}
+
+// z of the table, from the same scroll-to-camera mapping CameraRig uses this frame
+function enchantSpotZ(s, framing, walkEndZ) {
+  const { ench, vw, vh } = s;
+  const wide = vw - ench.right >= ENCHANT_MIN_MARGIN;
+  const scroll = (wide ? ench.mid : ench.before) - vh / 2;
+  const walk = clamp01((scroll - s.heroSmooth) / Math.max(1, s.maxSmooth - s.heroSmooth));
+  const camZ = GATE_PASS_Z + (walkEndZ - GATE_PASS_Z) * walk;
+  const camX = Math.sin(camZ * 0.045) * 0.3; // the camera's sway there
+  // how far off the line of sight it is seen, as a tangent: the middle of the
+  // margin (in NDC that is simply right / width)
+  const ndc = wide ? ench.right / vw : 0.7;
+  const tan = ndc * Math.tan(THREE.MathUtils.degToRad(framing.walkFov) / 2) * (vw / vh);
+  return enchantingZ(camZ - (ENCHANT.x - camX) / tan);
+}
+
 // Scroll drives the camera. The first screen of scrolling dollies the camera
 // through the gate; the rest of the page is a slow walk down the path.
-function CameraRig({ camZRef, progressRef }) {
+function CameraRig({ camZRef, progressRef, enchantRef }) {
   const { camera, size } = useThree();
   const state = useRef({ y: 0, smooth: 0, max: 1, hero: 1, maxSmooth: 1, heroSmooth: 1, framing: null });
   const pointer = useRef(new THREE.Vector2());
@@ -193,6 +244,9 @@ function CameraRig({ camZRef, progressRef }) {
       state.current.max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
       const framing = heroFraming(window.innerWidth, window.innerHeight, measureHeroTop());
       state.current.framing = framing;
+      state.current.ench = measureEnchant();
+      state.current.vw = window.innerWidth;
+      state.current.vh = window.innerHeight;
       document.documentElement.style.setProperty("--gate-outer", Math.round(framing.gateOuterPx) + "px");
     };
     const onScroll = () => {
@@ -213,6 +267,10 @@ function CameraRig({ camZRef, progressRef }) {
     window.addEventListener("pointermove", onPointer, { passive: true });
     const ro = new ResizeObserver(measure);
     ro.observe(document.body);
+    // the content sheets narrow once the world is on (html.world-on), and the
+    // enchanting table's margin widens with them
+    const sheet = document.querySelector("#verzauberungen .section__inner");
+    if (sheet) ro.observe(sheet);
     // the hero copy sets in its web font after the first frames
     document.fonts?.ready.then(measure).catch(() => {});
     return () => {
@@ -242,6 +300,7 @@ function CameraRig({ camZRef, progressRef }) {
 
     const camZ = gate < 1 ? THREE.MathUtils.lerp(hero.dist, GATE_PASS_Z, gateEase) : GATE_PASS_Z + (walkEndZ - GATE_PASS_Z) * walk;
     camZRef.current = camZ;
+    if (enchantRef && s.ench) enchantRef.current.z = enchantSpotZ(s, hero, walkEndZ);
     progressRef.current.gate = gate;
     // the last stretch of the page: the walker goes on to the shrine alone
     progressRef.current.atEnd = s.max - s.y < window.innerHeight * 0.35;
@@ -345,17 +404,20 @@ function WorldContents({ lite, dpr, setDpr, dprTop, onReady, onGiveUp }) {
   const progressRef = useRef({ gate: 0, atEnd: false });
   const walkerRef = useRef(null);
   const crownsRef = useRef(null);
+  const enchantRef = useRef({ z: NaN }); // where the enchanting table stands (CameraRig works it out)
   return (
     <>
       <WorldEnvironment />
       <ToriiGate />
       <Sando />
-      <Forest lite={lite} camZRef={camZRef} crownsRef={crownsRef} />
+      <Forest lite={lite} camZRef={camZRef} crownsRef={crownsRef} enchantRef={enchantRef} />
       <Horizon />
       <PetalDrift count={lite ? 160 : 400} bokeh={lite ? 4 : 12} />
-      <CameraRig camZRef={camZRef} progressRef={progressRef} />
+      <CameraRig camZRef={camZRef} progressRef={progressRef} enchantRef={enchantRef} />
       <Walker camZRef={camZRef} progressRef={progressRef} walkerRef={walkerRef} />
       <Dragon camZRef={camZRef} walkerRef={walkerRef} crownsRef={crownsRef} />
+      <Christmas progressRef={progressRef} />
+      <EnchantingTable spotRef={enchantRef} camZRef={camZRef} walkerRef={walkerRef} lite={lite} />
       <AdaptiveQuality dpr={dpr} setDpr={setDpr} min={lite ? 0.75 : 1} top={dprTop} onGiveUp={onGiveUp} />
       <ReadySignal onReady={onReady} />
     </>

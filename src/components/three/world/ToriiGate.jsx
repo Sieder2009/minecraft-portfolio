@@ -31,6 +31,7 @@ import * as THREE from "three";
 import { mergeGeometries, toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { WORLD } from "./WorldEnvironment.jsx";
 import { mulberry32 } from "./rng.js";
+import { coverWithSnow } from "./snow.js";
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -1364,6 +1365,8 @@ function buildBundle(gl) {
       })
     ),
   };
+  // winter: snow along the top of the kasagi and the beams, and on the footings
+  for (const key of ["beam", "black", "stone", "pillar"]) coverWithSnow(mats[key], 1, 0.4);
   const geos = buildGeometry();
   Object.values(geos).forEach(track);
   return { geos, mats, refs: 0, own };

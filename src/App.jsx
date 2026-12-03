@@ -4,11 +4,11 @@ import Hero from "./components/Hero.jsx";
 import WorldSection from "./components/WorldSection.jsx";
 import StatsSection from "./components/StatsSection.jsx";
 import EnchantSection from "./components/EnchantSection.jsx";
+import PotionSection from "./components/PotionSection.jsx";
 import ModrinthSection from "./components/ModrinthSection.jsx";
 import ServerSection from "./components/ServerSection.jsx";
 import ContactSection from "./components/ContactSection.jsx";
 import Footer from "./components/Footer.jsx";
-import SectionDots from "./components/SectionDots.jsx";
 import Lightbox from "./components/Lightbox.jsx";
 import SmoothScrollProvider from "./components/SmoothScrollProvider.jsx";
 import ScrollProgressBar from "./components/ScrollProgressBar.jsx";
@@ -39,19 +39,10 @@ export default function App() {
   const weltLevel = ++level;
   const statistikLevel = ++level;
   const verzauberungLevel = ++level;
+  const traenkeLevel = ++level;
   const serverLevel = serverAddress ? ++level : null;
   const kontaktLevel = ++level;
   const modrinthLevel = ++level;
-
-  const dotItems = [
-    { href: "#top", label: "Profil" },
-    { href: "#welt", label: "Welt" },
-    { href: "#statistik", label: "Statistik" },
-    { href: "#verzauberungen", label: "Verzauberungen" },
-    ...(serverAddress ? [{ href: "#server", label: "Server" }] : []),
-    { href: "#kontakt", label: "Kontakt" },
-    { href: "#modrinth", label: "Modrinth" },
-  ];
 
   return (
     <SmoothScrollProvider>
@@ -64,8 +55,6 @@ export default function App() {
       <IntroLoader name={content.name} />
       <ScrollProgressBar />
       <CursorGlow />
-
-      <SectionDots items={dotItems} />
 
       <main id="main">
         <Hero content={content} />
@@ -87,6 +76,10 @@ export default function App() {
         <SceneWindow />
 
         <EnchantSection level={verzauberungLevel} />
+
+        <SceneWindow />
+
+        <PotionSection level={traenkeLevel} />
 
         {serverAddress && (
           <>

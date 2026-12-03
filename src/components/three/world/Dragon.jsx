@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
-import { groundHeightAt, LANTERNS } from "./Sando.jsx";
+import { groundHeightAt } from "./Sando.jsx";
 import { compileScene, makeShadow } from "./Walker.jsx";
 import { WORLD } from "./WorldEnvironment.jsx";
 
@@ -9,8 +9,7 @@ import { WORLD } from "./WorldEnvironment.jsx";
 // little above and to the left of the path, while the page scrolls. When the
 // page has stood still for a moment it lands on the gravel beside the path,
 // folds its wings, curls up and falls asleep (Zzz). The next scroll wakes it
-// and it takes off again. Before it lands it flies a couple of rounds out
-// through the gaps between the trees on the left and back in again. On the way it swerves round the cherry trees'
+// and it takes off again. On the way it swerves round the cherry trees'
 // crowns instead of flying through them.
 //
 // Built from plain boxes, Minecraft style, in model units (about metres)
@@ -29,8 +28,6 @@ const STILL_TIME = 1.5; // seconds of a still page before it lands
 const MOVING = 0.25; // m/s: anything faster counts as moving on
 const BODY_Y = 0.8; // torso centre above the ground when standing (model units)
 const LIE_DOWN = 0.45; // how far the torso sinks when it lies down to sleep
-const ROAM_SPEED = 3.6; // m/s along its round between the trees
-const ROAM_LOOPS = 2; // rounds before it lands
 const TORII_Z = -150; // the second torii: it hops over it
 
 const smoothstep = THREE.MathUtils.smoothstep;
@@ -187,8 +184,6 @@ const sun = new THREE.Vector3(...WORLD.sunDir).normalize();
 const SHADOW_DIR = new THREE.Vector2(-sun.x, -sun.z).normalize();
 const _head = new THREE.Vector3();
 const _avoid = { x: 0, y: 0 };
-const _p = new THREE.Vector3();
-const _tan = new THREE.Vector3();
 
 // Where it can fly at height y near z without its wings touching a crown: as
 // far left as FLY_X allows, or out over the path past the crowns on the left,
@@ -211,62 +206,6 @@ function avoidCrowns(crowns, z, y, out) {
 }
 
 const wrapAngle = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
-
-// Below any crown at (x, z), and clear of the ground.
-function safeY(crowns, x, z, y) {
-  for (const c of crowns ?? []) {
-    if (x < c.min.x - 0.5 || x > c.max.x + 0.5 || z < c.min.z - 0.5 || z > c.max.z + 0.5) continue;
-    if (y + 0.3 > c.min.y - 0.4) y = Math.min(y, c.min.y - 0.7);
-  }
-  return Math.max(y, groundHeightAt(x, z) + 1.3);
-}
-
-// Its round while the page stands still: out through one gap between the
-// trees on the left (A, nearer the camera), a turn in the wood behind them,
-// back in through the next gap (B), and back along the side of the path.
-function roamPath(crowns, wz) {
-  const left = (crowns ?? [])
-    .filter((c) => {
-      const cx = (c.min.x + c.max.x) / 2;
-      return cx > -9 && cx < -3;
-    })
-    .sort((a, b) => b.max.z - a.max.z);
-  const gaps = [];
-  for (let i = 0; i + 1 < left.length; i++) {
-    const [a, b] = [left[i], left[i + 1]];
-    const open = a.min.z - b.max.z;
-    gaps.push(open > 0 ? (a.min.z + b.max.z) / 2 : (a.min.z + a.max.z + b.min.z + b.max.z) / 4);
-  }
-  // two neighbouring gaps in view ahead of the walker
-  let zA = wz - 3;
-  let zB = wz - 10;
-  let best = Infinity;
-  for (let i = 0; i + 1 < gaps.length; i++) {
-    const [ga, gb] = [gaps[i], gaps[i + 1]];
-    if (ga > wz + 2 || gb < wz - 17) continue;
-    const score = Math.abs((ga + gb) / 2 - (wz - 6));
-    if (score < best) [best, zA, zB] = [score, ga, gb];
-  }
-  // not straight over a stone lantern
-  const clearOfLanterns = (z) => {
-    for (const L of LANTERNS) if (L.x < 0 && Math.abs(L.z - z) < 1.6) return L.z + (z >= L.z ? 1.6 : -1.6);
-    return z;
-  };
-  zA = clearOfLanterns(zA);
-  zB = clearOfLanterns(zB);
-  const mid = (zA + zB) / 2;
-  const pts = [
-    [-2.0, 3.0, zA + 1.5],
-    [-4.0, 2.9, zA],
-    [-7.6, 2.9, zA],
-    [-9.5, 2.9, mid],
-    [-7.6, 2.9, zB],
-    [-4.0, 2.9, zB],
-    [-2.0, 3.0, zB - 1.5],
-    [-1.4, 3.2, mid],
-  ].map(([x, y, z]) => new THREE.Vector3(x, safeY(crowns, x, z, y), z));
-  return new THREE.CatmullRomCurve3(pts, true, "centripetal");
-}
 
 export default function Dragon({ camZRef, walkerRef, crownsRef }) {
   const { gl, scene, camera } = useThree();
@@ -309,7 +248,7 @@ export default function Dragon({ camZRef, walkerRef, crownsRef }) {
         z: w.z - 0.8,
         x: FLY_X,
         camZ,
-        still: here ? 1e4 : 0, // already past its round: straight to sleep
+        still: here ? 1e4 : 0, // straight to sleep
         land: here,
         sleep: here,
         landZ: w.z,
@@ -321,10 +260,6 @@ export default function Dragon({ camZRef, walkerRef, crownsRef }) {
         dodgeY: 0,
         turn: 0,
         bank: 0,
-        path: null,
-        pathLen: 1,
-        u: 0,
-        roamW: 0,
       };
     }
 
@@ -343,20 +278,8 @@ export default function Dragon({ camZRef, walkerRef, crownsRef }) {
     }
     d.group.visible = true;
 
-    // --- standing still: first a round between the trees, then landing
-    if (moving) s.path = null;
-    if (!s.path && s.still > STILL_TIME && s.still < STILL_TIME + 1 && s.arrive > 0.95) {
-      s.path = roamPath(crownsRef?.current, w.z);
-      s.pathLen = s.path.getLength();
-      s.u = 0;
-    }
-    const roamEnd = STILL_TIME + (ROAM_LOOPS * s.pathLen) / ROAM_SPEED;
-    const roaming = s.path && s.still < roamEnd;
-    s.roamW = damp(s.roamW, roaming ? 1 : 0, 2.2, dt);
-    if (s.roamW < 0.002 && !roaming) s.roamW = 0;
-
     // --- landing, sleeping, waking, taking off
-    const wantRest = s.still > STILL_TIME && !roaming && s.roamW < 0.05 && s.arrive > 0.95;
+    const wantRest = s.still > STILL_TIME && s.arrive > 0.95;
     if (wantRest) {
       if (s.land === 0) s.landZ = s.z;
       s.land = Math.min(1, s.land + dt * 0.55);
@@ -378,19 +301,9 @@ export default function Dragon({ camZRef, walkerRef, crownsRef }) {
     avoidCrowns(crownsRef?.current, s.z, FLY_Y, _avoid);
     s.dodgeX = damp(s.dodgeX, _avoid.x, 3.5, dt);
     s.dodgeY = damp(s.dodgeY, Number.isFinite(_avoid.y) ? Math.min(0, Math.max(2.1, _avoid.y) - FLY_Y) : 0, 3.5, dt);
-    let flyX = Math.min(MAX_X, FLY_X + Math.sin(t * 0.5) * 0.25 + s.dodgeX);
-    let flyY = FLY_Y + Math.sin(t * 1.3) * 0.18 + s.dodgeY + hop * 4.2 + (1 - s.arrive) ** 2 * 22;
-    let flyZ = s.z - (1 - s.arrive) * 18;
-    let pathYaw = 0;
-    if (s.path && s.roamW > 0) {
-      s.u = (s.u + (ROAM_SPEED * dt) / s.pathLen) % 1;
-      const p = s.path.getPointAt(s.u, _p);
-      const tan = s.path.getTangentAt(s.u, _tan);
-      pathYaw = Math.atan2(tan.x, tan.z);
-      flyX = lerp(flyX, p.x, s.roamW);
-      flyY = lerp(flyY, p.y + Math.sin(t * 1.3) * 0.12, s.roamW);
-      flyZ = lerp(flyZ, p.z, s.roamW);
-    }
+    const flyX = Math.min(MAX_X, FLY_X + Math.sin(t * 0.5) * 0.25 + s.dodgeX);
+    const flyY = FLY_Y + Math.sin(t * 1.3) * 0.18 + s.dodgeY + hop * 4.2 + (1 - s.arrive) ** 2 * 22;
+    const flyZ = s.z - (1 - s.arrive) * 18;
 
     const groundZ = s.landZ;
     const groundY = groundHeightAt(LAND_X, groundZ) + SCALE * (BODY_Y - LIE_DOWN * sl);
@@ -405,13 +318,12 @@ export default function Dragon({ camZRef, walkerRef, crownsRef }) {
 
     // faces the way the walker faces, turning into its swerves and banking
     // with them; lies a little askew when asleep
-    // (on its round between the trees: along the way it flies, leaning into the bends)
-    const yawTarget = w.yaw + 0.45 * sl + wrapAngle(pathYaw - w.yaw) * (s.path ? s.roamW : 0);
+    const yawTarget = w.yaw + 0.45 * sl;
     const lastYaw = s.yaw;
     s.yaw += wrapAngle(yawTarget - s.yaw) * (1 - Math.exp(-4 * dt));
     const yawRate = wrapAngle(s.yaw - lastYaw) / Math.max(dt, 1e-4);
     s.bank = damp(s.bank, THREE.MathUtils.clamp(yawRate * 0.35, -0.7, 0.7) * (1 - g), 6, dt);
-    s.turn = damp(s.turn, THREE.MathUtils.clamp(vx * 0.35, -0.6, 0.6) * Math.cos(s.yaw) * (1 - g) * (1 - s.roamW), 5, dt);
+    s.turn = damp(s.turn, THREE.MathUtils.clamp(vx * 0.35, -0.6, 0.6) * Math.cos(s.yaw) * (1 - g), 5, dt);
 
     d.model.position.set(x, y, z);
     d.model.scale.setScalar(lerp(FLY_SCALE, SCALE, g));
